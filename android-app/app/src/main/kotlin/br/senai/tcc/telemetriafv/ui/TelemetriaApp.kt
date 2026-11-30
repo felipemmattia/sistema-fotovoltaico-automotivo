@@ -10,6 +10,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.tooling.preview.Preview
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.lifecycle.viewmodel.compose.viewModel
+import br.senai.tcc.telemetriafv.data.ControllerAlert
 import br.senai.tcc.telemetriafv.data.HistoryPeriod
 import br.senai.tcc.telemetriafv.data.HistoryPoint
 import br.senai.tcc.telemetriafv.data.RepositorySnapshot
@@ -60,7 +61,7 @@ fun TelemetriaAppContent(
     onSaveSettings: (VehicleSettings) -> Unit,
     onSetCustomBackend: (String) -> Unit,
     onSetLocalBridge: (Boolean) -> Unit,
-    onUpdateSimulator: (Boolean, Float, Float, Float) -> Unit
+    onUpdateSimulator: (Boolean, Float, Float, Float, SimulatedAlertPreset) -> Unit
 ) {
     val showBottomBar = state.subRoute == SubRoute.NONE
 
@@ -76,7 +77,6 @@ fun TelemetriaAppContent(
             }
         }
     ) { innerPadding ->
-        // Nota: NÃO há botão flutuante de IA no canto inferior direito, conforme solicitado!
         Crossfade(targetState = state.subRoute to state.currentTab, label = "mainNav") { (route, tab) ->
             when (route) {
                 SubRoute.SOLAR_DETAIL -> SolarDetailScreen(
@@ -133,7 +133,10 @@ fun TelemetriaAppContent(
 private fun samplePreviewState(
     tab: BottomTab = BottomTab.OVERVIEW,
     subRoute: SubRoute = SubRoute.NONE,
-    pvPower: Double = 148.0
+    pvPower: Double = 172.0,
+    batteryPower: Double = pvPower * 0.95,
+    soc: Double = 84.0,
+    alerts: List<ControllerAlert> = emptyList()
 ): AppUiState {
     val now = 1796065900L
     val sampleReading = TelemetryReading(
@@ -142,20 +145,21 @@ private fun samplePreviewState(
         timestampEpoch = now,
         deviceId = "ESP32S3_EPEVER_01",
         online = true,
-        pvVoltage = 29.8,
-        pvCurrent = pvPower / 29.8,
+        pvVoltage = if (pvPower > 0.25) 29.8 else 12.2,
+        pvCurrent = if (pvPower > 0.25) pvPower / 29.8 else 0.0,
         pvPower = pvPower,
         batteryVoltage = 13.85,
-        batteryCurrent = (pvPower * 0.95) / 13.85,
-        batteryPower = pvPower * 0.95,
-        batterySoc = 84.0,
+        batteryCurrent = if (batteryPower > 0.25) batteryPower / 13.85 else 0.0,
+        batteryPower = batteryPower,
+        batterySoc = soc,
         externalTemp = 26.4,
         controllerTemp = 26.4,
         peakPvPower = 182.5,
         energyToday = 0.74,
         energyTotal = 24.60,
         wifiRssi = -52,
-        chargingStage = if (pvPower > 5.0) "Boost (Absorção)" else null
+        controllerErrors = alerts,
+        chargingStage = if (batteryPower > 2.0) "Boost (Absorção)" else null
     )
     val sampleHistory = (0..24).map { i ->
         val wave = kotlin.math.sin((i / 24.0) * Math.PI).coerceAtLeast(0.0)
@@ -181,8 +185,8 @@ private fun samplePreviewState(
             secondsSinceLastPacket = 2,
             latest = sampleReading,
             history = sampleHistory,
-            tempMinToday = 22.8,
-            tempMaxToday = 28.4
+            tempMinToday = 19.0,
+            tempMaxToday = 25.0
         )
     )
 }
@@ -192,10 +196,10 @@ private fun samplePreviewState(
 fun OverviewFullScrollPreview() {
     TelemetriaFVTheme {
         TelemetriaAppContent(
-            state = samplePreviewState(pvPower = 172.0),
+            state = samplePreviewState(pvPower = 172.0, soc = 88.0),
             onSelectTab = {}, onOpenSolar = {}, onOpenBattery = {}, onBack = {},
             onRefresh = {}, onSelectPeriod = {}, onSaveSettings = {},
-            onSetCustomBackend = {}, onSetLocalBridge = {}, onUpdateSimulator = { _, _, _, _ -> }
+            onSetCustomBackend = {}, onSetLocalBridge = {}, onUpdateSimulator = { _, _, _, _, _ -> }
         )
     }
 }
@@ -205,23 +209,40 @@ fun OverviewFullScrollPreview() {
 fun OverviewSunnyPreview() {
     TelemetriaFVTheme {
         TelemetriaAppContent(
-            state = samplePreviewState(pvPower = 165.0),
+            state = samplePreviewState(pvPower = 185.0, soc = 92.0),
             onSelectTab = {}, onOpenSolar = {}, onOpenBattery = {}, onBack = {},
             onRefresh = {}, onSelectPeriod = {}, onSaveSettings = {},
-            onSetCustomBackend = {}, onSetLocalBridge = {}, onUpdateSimulator = { _, _, _, _ -> }
+            onSetCustomBackend = {}, onSetLocalBridge = {}, onUpdateSimulator = { _, _, _, _, _ -> }
         )
     }
 }
 
 @Preview(showBackground = true, widthDp = 390, heightDp = 844)
 @Composable
-fun OverviewCloudyPreview() {
+fun OverviewIdleTranslucentCablesPreview() {
     TelemetriaFVTheme {
         TelemetriaAppContent(
-            state = samplePreviewState(pvPower = 12.0),
+            state = samplePreviewState(pvPower = 0.0, batteryPower = 0.0, soc = 35.0),
             onSelectTab = {}, onOpenSolar = {}, onOpenBattery = {}, onBack = {},
             onRefresh = {}, onSelectPeriod = {}, onSaveSettings = {},
-            onSetCustomBackend = {}, onSetLocalBridge = {}, onUpdateSimulator = { _, _, _, _ -> }
+            onSetCustomBackend = {}, onSetLocalBridge = {}, onUpdateSimulator = { _, _, _, _, _ -> }
+        )
+    }
+}
+
+@Preview(showBackground = true, widthDp = 390, heightDp = 844)
+@Composable
+fun OverviewBatteryOverchargeAlertPreview() {
+    TelemetriaFVTheme {
+        TelemetriaAppContent(
+            state = samplePreviewState(
+                pvPower = 140.0,
+                soc = 100.0,
+                alerts = listOf(ControllerAlert("BAT_OVERVOLT", "Sobrecarga na bateria", "error", "0x3200"))
+            ),
+            onSelectTab = {}, onOpenSolar = {}, onOpenBattery = {}, onBack = {},
+            onRefresh = {}, onSelectPeriod = {}, onSaveSettings = {},
+            onSetCustomBackend = {}, onSetLocalBridge = {}, onUpdateSimulator = { _, _, _, _, _ -> }
         )
     }
 }
@@ -234,7 +255,7 @@ fun SolarScreenPreview() {
             state = samplePreviewState(subRoute = SubRoute.SOLAR_DETAIL),
             onSelectTab = {}, onOpenSolar = {}, onOpenBattery = {}, onBack = {},
             onRefresh = {}, onSelectPeriod = {}, onSaveSettings = {},
-            onSetCustomBackend = {}, onSetLocalBridge = {}, onUpdateSimulator = { _, _, _, _ -> }
+            onSetCustomBackend = {}, onSetLocalBridge = {}, onUpdateSimulator = { _, _, _, _, _ -> }
         )
     }
 }
@@ -247,7 +268,7 @@ fun BatteryScreenPreview() {
             state = samplePreviewState(subRoute = SubRoute.BATTERY_DETAIL),
             onSelectTab = {}, onOpenSolar = {}, onOpenBattery = {}, onBack = {},
             onRefresh = {}, onSelectPeriod = {}, onSaveSettings = {},
-            onSetCustomBackend = {}, onSetLocalBridge = {}, onUpdateSimulator = { _, _, _, _ -> }
+            onSetCustomBackend = {}, onSetLocalBridge = {}, onUpdateSimulator = { _, _, _, _, _ -> }
         )
     }
 }

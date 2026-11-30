@@ -269,3 +269,4 @@ private fun IntelMetricRow(label: String, value: String) {
         Text(value, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = NavyPrimary)
     }
 }
+

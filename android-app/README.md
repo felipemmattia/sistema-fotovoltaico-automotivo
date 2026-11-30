@@ -7,13 +7,13 @@ Aplicativo Android nativo desenvolvido em **Kotlin + Jetpack Compose (Material 3
 ## Principais Recursos e Telas
 
 1. **Visão Geral (`OverviewScreen.kt`)**:
-   - **Cena 3D Interativa e Reativa da Volkswagen Amarok Cabine Dupla Prata (`Amarok3DScene.kt`)**:
-     - Placa solar fotovoltaica `200 Wp` instalada no teto da cabine.
-     - Capô dianteiro em corte translúcido (*Cutaway*) revelando a **Controladora MPPT Epever XTRA 2210N** e a **Bateria Automotiva 12V 80Ah** no cofre do motor.
-     - **Fiação 3D roteada por baixo da placa solar → coluna A → controladora → bornes da bateria**, com pulsos luminosos ciano/turquesa correndo pelos cabos proporcionalmente à potência solar gerada (`pv_power`).
-     - **Nuvens 3D cinzas volumétricas** que aparecem e se adensam gradativamente acima do veículo conforme a potência de geração dos painéis diminui.
-     - Rotação 3D interativa ao arrastar o dedo na tela + botão circular para centralizar a câmera.
-     - Cartões flutuantes translúcidos (*Callouts*) clicáveis para abrir as telas **Solar** e **Bateria**.
+   - **Cena Isométrica em Corte e Reativa da Volkswagen Amarok Cabine Dupla Prata (`Amarok3DScene.kt` + `amarok_solar_cutaway.png`)**:
+     - Placa solar fotovoltaica `200 Wp` no teto com **efeito dinâmico de reflexo solar e brilho especular** proporcional à potência instantânea gerada (`pv_power`).
+     - Corte translúcido (*Cutaway*) revelando a **Controladora MPPT Epever XTRA 2210N** na cabine e a **Bateria Automotiva 12V 80Ah** no cofre do motor, cujo **nível interno sobe/desce em perspectiva 3D conforme a porcentagem de carga atual (`SOC %`)**.
+     - **Cabos reativos com partículas de energia** seguindo a mesma curva matemática da barra de carga do site (`SocBarAnimator`), variando velocidade e densidade conforme a velocidade de carregamento, e ficando **translúcidos (porém visíveis)** quando não há corrente passando (`0 A` / `0 W`).
+     - **Cores de atenção por componente**: em caso de erro ou aviso Modbus (`0x3200–0x3202`, como sobrecarga/sobretensão da bateria, subtensão, sobretensão FV ou falha MPPT), o componente correspondente assume a mesma cor de atenção do aviso exibido (`vermelho` para erro ou `âmbar` para alerta).
+     - **Nuvens cinzas volumétricas** que aparecem e se adensam suavemente acima do veículo conforme a geração solar diminui.
+     - Cartões flutuantes translúcidos (*Callouts*) com linhas guias para abrir as telas **Solar** e **Bateria**.
    - **Carrossel de Balanço Energético Diário** (`Gerada hoje`, `Pico FV hoje` e grade `2×2` de cartões com ícones pastel).
    - **Card de Estado da Bateria com Arco Circular `245°`**, `kWh` restantes e **Estimativa de Tempo para Carga Total (ETA até 100%)**.
    - **Gráfico de Energia Multi-Série** (`Solar FV W`, `Carga Bateria W` e `SOC %`) com filtros `24h`, `7d` e `30d` e inspeção por toque.
@@ -40,3 +40,4 @@ cd android-app
 
 O instalador `.apk` será gerado em:
 `android-app/app/build/outputs/apk/debug/app-debug.apk`
+

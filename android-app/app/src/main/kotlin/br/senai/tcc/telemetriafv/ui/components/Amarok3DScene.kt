@@ -8,820 +8,1249 @@ import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Canvas
-import androidx.compose.foundation.gestures.detectDragGestures
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.offset
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
+import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.FilterQuality
+import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.res.imageResource
+import androidx.compose.ui.unit.IntOffset
+import androidx.compose.ui.unit.IntSize
+import androidx.compose.ui.unit.dp
+import br.senai.tcc.telemetriafv.R
+import br.senai.tcc.telemetriafv.data.AlertTone
+import br.senai.tcc.telemetriafv.data.AmarokSceneLogic
+import br.senai.tcc.telemetriafv.data.CableFlowMetrics
+import br.senai.tcc.telemetriafv.data.PtBrFormat
+import br.senai.tcc.telemetriafv.data.TelemetryReading
+import br.senai.tcc.telemetriafv.ui.theme.AlertErrorText
+import br.senai.tcc.telemetriafv.ui.theme.AlertWarnText
 import br.senai.tcc.telemetriafv.ui.theme.CableBlue
 import br.senai.tcc.telemetriafv.ui.theme.CableGlowCyan
 import br.senai.tcc.telemetriafv.ui.theme.NavyPrimary
+import br.senai.tcc.telemetriafv.ui.theme.OfflineBadgeText
 import br.senai.tcc.telemetriafv.ui.theme.SolaxTeal
 import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.max
 import kotlin.math.min
+import kotlin.math.roundToInt
 import kotlin.math.sin
 import kotlin.math.sqrt
-
-private data class Vec3(val x: Float, val y: Float, val z: Float) {
-    operator fun plus(o: Vec3) = Vec3(x + o.x, y + o.y, z + o.z)
-    operator fun minus(o: Vec3) = Vec3(x - o.x, y - o.y, z - o.z)
-    operator fun times(s: Float) = Vec3(x * s, y * s, z * s)
-}
-
-private fun cross(a: Vec3, b: Vec3): Vec3 = Vec3(
-    a.y * b.z - a.z * b.y,
-    a.z * b.x - a.x * b.z,
-    a.x * b.y - a.y * b.x
-)
-
-private fun dot(a: Vec3, b: Vec3): Float = a.x * b.x + a.y * b.y + a.z * b.z
-
-private fun normalize(v: Vec3): Vec3 {
-    val len = sqrt(v.x * v.x + v.y * v.y + v.z * v.z)
-    return if (len > 1e-5f) Vec3(v.x / len, v.y / len, v.z / len) else Vec3(0f, 1f, 0f)
-}
-
-private data class Quad3D(
-    val verts: List<Vec3>,
-    val baseColor: Color,
-    val alpha: Float = 1f,
-    val strokeColor: Color? = null,
-    val strokeWidth: Float = 1.15f,
-    val specularBoost: Float = 0.16f,
-    val layerBias: Float = 0f
-)
-
-private class Camera3D(
-    val yawRad: Float,
-    val pitchRad: Float,
-    val scale: Float,
-    val centerX: Float,
-    val centerY: Float
-) {
-    private val cy = cos(yawRad)
-    private val sy = sin(yawRad)
-    private val cp = cos(pitchRad)
-    private val sp = sin(pitchRad)
-
-    fun toView(p: Vec3): Vec3 {
-        val rx = p.x * cy + p.z * sy
-        val rz = -p.x * sy + p.z * cy
-        val ry = p.y * cp - rz * sp
-        val rz2 = p.y * sp + rz * cp
-        return Vec3(rx, ry, rz2)
-    }
-
-    fun project(p: Vec3): Offset {
-        val v = toView(p)
-        val persp = 1f / (1f - v.z * 0.08f).coerceAtLeast(0.55f)
-        return Offset(
-            x = centerX + v.x * scale * persp,
-            y = centerY - v.y * scale * persp
-        )
-    }
-
-    fun depth(verts: List<Vec3>, bias: Float = 0f): Float {
-        var sum = 0f
-        for (v in verts) sum += toView(v).z
-        return (sum / verts.size.coerceAtLeast(1)) + bias
-    }
-}
-
-private fun shadeArchitecturalColor(
-    base: Color,
-    normalWorld: Vec3,
-    sunFactor: Float,
-    specularBoost: Float
-): Color {
-    val lightDir = normalize(Vec3(-0.45f, 0.80f, 0.40f))
-    val viewDir = normalize(Vec3(0.24f, 0.40f, 0.88f))
-    val halfVec = normalize(lightDir + viewDir)
-
-    val ndotl = max(0f, dot(normalWorld, lightDir))
-    val spec = max(0f, dot(normalWorld, halfVec)).let { it * it * it * it } * specularBoost * (0.4f + 0.6f * sunFactor)
-
-    val ambient = 0.70f + 0.09f * sunFactor
-    val diffuse = (0.19f + 0.17f * sunFactor) * ndotl
-    val lum = (ambient + diffuse).coerceIn(0.48f, 1.12f)
-
-    val coolTint = (1f - sunFactor) * 0.035f
-    val r = (base.red * (lum - coolTint) + spec).coerceIn(0f, 1f)
-    val g = (base.green * lum + spec).coerceIn(0f, 1f)
-    val b = (base.blue * (lum + coolTint * 0.8f) + spec).coerceIn(0f, 1f)
-    return Color(r, g, b, base.alpha)
-}
-
-private fun addBox3D(
-    out: MutableList<Quad3D>,
-    minP: Vec3,
-    maxP: Vec3,
-    color: Color,
-    alpha: Float = 1f,
-    stroke: Color? = Color(0x2894A3B8),
-    specular: Float = 0.16f,
-    bias: Float = 0f
-) {
-    val x0 = minP.x; val y0 = minP.y; val z0 = minP.z
-    val x1 = maxP.x; val y1 = maxP.y; val z1 = maxP.z
-
-    out.add(Quad3D(listOf(Vec3(x0, y0, z1), Vec3(x1, y0, z1), Vec3(x1, y1, z1), Vec3(x0, y1, z1)), color, alpha, stroke, specularBoost = specular, layerBias = bias))
-    out.add(Quad3D(listOf(Vec3(x1, y0, z0), Vec3(x0, y0, z0), Vec3(x0, y1, z0), Vec3(x1, y1, z0)), color, alpha, stroke, specularBoost = specular, layerBias = bias))
-    out.add(Quad3D(listOf(Vec3(x1, y0, z1), Vec3(x1, y0, z0), Vec3(x1, y1, z0), Vec3(x1, y1, z1)), color, alpha, stroke, specularBoost = specular, layerBias = bias))
-    out.add(Quad3D(listOf(Vec3(x0, y0, z0), Vec3(x0, y0, z1), Vec3(x0, y1, z1), Vec3(x0, y1, z0)), color, alpha, stroke, specularBoost = specular, layerBias = bias))
-    out.add(Quad3D(listOf(Vec3(x0, y1, z1), Vec3(x1, y1, z1), Vec3(x1, y1, z0), Vec3(x0, y1, z0)), color, alpha, stroke, specularBoost = specular, layerBias = bias))
-    out.add(Quad3D(listOf(Vec3(x0, y0, z0), Vec3(x1, y0, z0), Vec3(x1, y0, z1), Vec3(x0, y0, z1)), color, alpha, stroke, specularBoost = specular, layerBias = bias))
-}
-
-@Composable
-fun AmarokSolar3DScene(
-    online: Boolean,
-    pvPowerWatts: Float,
-    installedSolarWatts: Float,
-    batterySocPercent: Float,
-    resetTrigger: Int = 0,
-    modifier: Modifier = Modifier
-) {
-    var userYawOffset by remember(resetTrigger) { mutableFloatStateOf(0f) }
-    var userPitchOffset by remember(resetTrigger) { mutableFloatStateOf(0f) }
-
-    val targetGenRatio = if (!online) 0f else (pvPowerWatts / installedSolarWatts.coerceAtLeast(50f)).coerceIn(0f, 1f)
-    val smoothGenRatio by animateFloatAsState(targetValue = targetGenRatio, animationSpec = tween(700), label = "genRatio")
-    val smoothSoc by animateFloatAsState(
-        targetValue = if (online) batterySocPercent.coerceIn(0f, 100f) else 0f,
-        animationSpec = tween(700),
-        label = "socAnim"
-    )
-
-    // Acima de 75% de geração: céu 100% limpo e ensolarado (cloudFactor = 0).
-    // Abaixo de 75%: nuvens cinzas surgem e aumentam gradativamente até 100% em 0 W.
-    val cloudFactor = if (!online) {
-        0.88f
-    } else {
-        ((0.75f - smoothGenRatio) / 0.75f).coerceIn(0f, 1f)
-    }
-    val sunFactor = (1f - cloudFactor * 0.85f).coerceIn(0.15f, 1f)
-
-    val infinite = rememberInfiniteTransition(label = "amarok3d_loop")
-    val flowPhase by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(2100, easing = LinearEasing), RepeatMode.Restart),
-        label = "cableFlow"
-    )
-    val cloudDrift by infinite.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(9500, easing = LinearEasing), RepeatMode.Restart),
-        label = "cloudDrift"
-    )
-
-    Canvas(
-        modifier = modifier
-            .fillMaxSize()
-            .pointerInput(resetTrigger) {
-                detectDragGestures { change, dragAmount ->
-                    change.consume()
-                    userYawOffset = (userYawOffset + dragAmount.x * 0.0045f).coerceIn(-0.65f, 0.65f)
-                    userPitchOffset = (userPitchOffset + dragAmount.y * 0.0025f).coerceIn(-0.18f, 0.22f)
-                }
-            }
-    ) {
-        val w = size.width
-        val h = size.height
-        val baseScale = min(w, h) * 0.26f
-
-        val cam = Camera3D(
-            yawRad = -0.63f + userYawOffset,
-            pitchRad = 0.36f + userPitchOffset,
-            scale = baseScale,
-            centerX = w * 0.47f,
-            centerY = h * 0.60f
-        )
-
-        // 1. Sol radiante no céu quando a geração está boa
-        if (cloudFactor < 0.75f) {
-            val sunVis = (1f - cloudFactor / 0.75f).coerceIn(0f, 1f)
-            val sunScreen = Offset(w * 0.68f, h * 0.14f)
-            drawCircle(
-                brush = Brush.radialGradient(
-                    colors = listOf(
-                        Color(0xFFFFF3B8).copy(alpha = 0.65f * sunVis),
-                        Color(0xFFFFE082).copy(alpha = 0.24f * sunVis),
-                        Color.Transparent
-                    ),
-                    center = sunScreen,
-                    radius = min(w, h) * 0.32f
-                ),
-                radius = min(w, h) * 0.32f,
-                center = sunScreen
-            )
-            drawCircle(
-                color = Color(0xFFFFFBEB).copy(alpha = 0.90f * sunVis),
-                radius = min(w, h) * 0.038f,
-                center = sunScreen
-            )
-        }
-
-        // 2. Plataforma arquitetônica branca sutil e sombra sob a Amarok
-        drawStudioGroundShadow(cam, cloudFactor)
-
-        // 3. Construção e renderização 3D da Volkswagen Amarok Cabine Dupla Prata
-        val quads = ArrayList<Quad3D>(210)
-        buildAmarok3DMesh(quads, smoothSoc, online, sunFactor)
-        quads.sortBy { q -> cam.depth(q.verts, q.layerBias) }
-
-        val polyPath = Path()
-        for (q in quads) {
-            if (q.verts.size < 3) continue
-            val n = normalize(cross(q.verts[1] - q.verts[0], q.verts[2] - q.verts[0]))
-            val shaded = shadeArchitecturalColor(q.baseColor, n, sunFactor, q.specularBoost)
-
-            polyPath.reset()
-            val p0 = cam.project(q.verts[0])
-            polyPath.moveTo(p0.x, p0.y)
-            for (i in 1 until q.verts.size) {
-                val pi = cam.project(q.verts[i])
-                polyPath.lineTo(pi.x, pi.y)
-            }
-            polyPath.close()
-
-            drawPath(path = polyPath, color = shaded.copy(alpha = q.alpha))
-            if (q.strokeColor != null) {
-                drawPath(
-                    path = polyPath,
-                    color = q.strokeColor,
-                    style = Stroke(width = q.strokeWidth, join = StrokeJoin.Round)
-                )
-            }
-        }
-
-        // 4. Células detalhadas da Placa Solar 200Wp no teto
-        drawRoofSolarPanelGrid(cam, sunFactor)
-
-        // 5. Fiação 3D (de baixo da placa solar -> coluna A -> MPPT Epever -> Bateria no cofre do motor)
-        drawEnergyWiringAndPulses(
-            cam = cam,
-            online = online,
-            pvPowerWatts = pvPowerWatts,
-            genRatio = smoothGenRatio,
-            flowPhase = flowPhase
-        )
-
-        // 6. Nuvens 3D cinzas volumétricas contínuas (sem marcas de círculos sobrepostos!)
-        if (cloudFactor > 0.02f) {
-            drawReactive3DGrayClouds(
-                cam = cam,
-                cloudFactor = cloudFactor,
-                driftPhase = cloudDrift
-            )
-        }
-    }
-}
-
-private fun DrawScope.drawStudioGroundShadow(cam: Camera3D, cloudFactor: Float) {
-    val padCorners = listOf(
-        Vec3(-1.82f, -0.36f, -0.92f),
-        Vec3(1.82f, -0.36f, -0.92f),
-        Vec3(1.82f, -0.36f, 0.92f),
-        Vec3(-1.82f, -0.36f, 0.92f)
-    )
-    val padPath = Path().apply {
-        val c0 = cam.project(padCorners[0])
-        moveTo(c0.x, c0.y)
-        for (i in 1..3) {
-            val ci = cam.project(padCorners[i])
-            lineTo(ci.x, ci.y)
-        }
-        close()
-    }
-    drawPath(padPath, Color(0xFFE6F0FA).copy(alpha = 0.65f))
-    drawPath(padPath, Color(0xFFCEDCEB), style = Stroke(width = 1.5f))
-
-    val shadowCorners = listOf(
-        Vec3(-1.54f, -0.355f, -0.64f),
-        Vec3(1.56f, -0.355f, -0.64f),
-        Vec3(1.56f, -0.355f, 0.64f),
-        Vec3(-1.54f, -0.355f, 0.64f)
-    )
-    val shPath = Path().apply {
-        val s0 = cam.project(shadowCorners[0])
-        moveTo(s0.x, s0.y)
-        for (i in 1..3) {
-            val si = cam.project(shadowCorners[i])
-            lineTo(si.x, si.y)
-        }
-        close()
-    }
-    drawPath(shPath, Color(0xFF8CA2BA).copy(alpha = 0.16f + 0.05f * (1f - cloudFactor)))
-}
-
-private fun buildAmarok3DMesh(
-    quads: MutableList<Quad3D>,
-    socPercent: Float,
-    online: Boolean,
-    sunFactor: Float
-) {
-    val silverBody = Color(0xFFF0F4FA)       // Prata automotivo claro SolaX
-    val silverSide = Color(0xFFE3EAF4)       // Prata acetinado nos paralamas
-    val darkTrim = Color(0xFF2D3A4B)         // Acabamentos grafite
-    val bedInterior = Color(0xFFCFD9E6)      // Interior da caçamba
-    val engineBayFloor = Color(0xFFD5E0EE)   // Cofre do motor interno
-    val engineBlockCol = Color(0xFF94A3B8)   // Bloco do motor TDI
-    val glassTint = Color(0xFF8AB8E6)        // Vidros automotivos azul-gelo
-    val edgeStroke = Color(0x3694A3B8)
-
-    // 1. Subchassi recuado com layerBias negativo para NUNCA sobrepor os paralamas prateados!
-    addBox3D(quads, Vec3(-1.25f, -0.05f, -0.40f), Vec3(1.25f, 0.03f, 0.40f), darkTrim, stroke = null, bias = -0.55f)
-
-    // 2. 4 Rodas 3D da Amarok (bias levemente recuado para encaixar sob as caixas de roda)
-    addWheel3D(quads, centerX = -0.96f, centerY = -0.10f, sideZ = 0.52f, isRightSide = true, bias = -0.12f)
-    addWheel3D(quads, centerX = 0.94f, centerY = -0.10f, sideZ = 0.52f, isRightSide = true, bias = -0.12f)
-    addWheel3D(quads, centerX = -0.96f, centerY = -0.10f, sideZ = -0.52f, isRightSide = false, bias = -0.18f)
-    addWheel3D(quads, centerX = 0.94f, centerY = -0.10f, sideZ = -0.52f, isRightSide = false, bias = -0.18f)
-
-    // 3. COFRE DO MOTOR (Engine Bay: -1.48 .. -0.56) com paralamas esculpidos prateados!
-    addBox3D(quads, Vec3(-1.44f, 0.04f, -0.48f), Vec3(-0.56f, 0.11f, 0.48f), engineBayFloor, stroke = edgeStroke, bias = -0.08f)
-
-    // Paralamas dianteiros prateados (direito +Z e esquerdo -Z) em foco limpo!
-    addBox3D(quads, Vec3(-1.48f, 0.05f, 0.47f), Vec3(-0.56f, 0.34f, 0.59f), silverBody, stroke = edgeStroke, specular = 0.28f, bias = 0.08f)
-    addBox3D(quads, Vec3(-1.48f, 0.05f, -0.59f), Vec3(-0.56f, 0.34f, -0.47f), silverBody, stroke = edgeStroke, specular = 0.28f, bias = -0.02f)
-    // Moldura de caixa de roda dianteira musculosa da Amarok
-    addBox3D(quads, Vec3(-1.18f, 0.03f, 0.58f), Vec3(-0.74f, 0.16f, 0.615f), silverSide, stroke = edgeStroke, bias = 0.10f)
-
-    // Para-choque dianteiro + Grade frontal dupla VW + Faróis LED
-    addBox3D(quads, Vec3(-1.55f, -0.02f, -0.58f), Vec3(-1.44f, 0.28f, 0.58f), silverSide, stroke = edgeStroke, bias = 0.06f)
-    addBox3D(quads, Vec3(-1.565f, 0.11f, -0.36f), Vec3(-1.54f, 0.25f, 0.36f), darkTrim, stroke = null, bias = 0.08f)
-    addBox3D(quads, Vec3(-1.572f, 0.20f, -0.35f), Vec3(-1.55f, 0.22f, 0.35f), Color.White, stroke = null, bias = 0.09f)
-    addBox3D(quads, Vec3(-1.572f, 0.15f, -0.35f), Vec3(-1.55f, 0.17f, 0.35f), Color.White, stroke = null, bias = 0.09f)
-    addBox3D(quads, Vec3(-1.568f, 0.16f, 0.37f), Vec3(-1.53f, 0.26f, 0.56f), Color(0xFFE0F2FE), stroke = Color(0x7738BDF8), specular = 0.45f, bias = 0.09f)
-    addBox3D(quads, Vec3(-1.568f, 0.16f, -0.56f), Vec3(-1.53f, 0.26f, -0.37f), Color(0xFFE0F2FE), stroke = Color(0x7738BDF8), specular = 0.45f, bias = 0.04f)
-
-    // 3a. Bloco do motor V6/TDI no centro-esquerda do cofre
-    addBox3D(quads, Vec3(-1.24f, 0.11f, -0.32f), Vec3(-0.78f, 0.28f, 0.02f), engineBlockCol, stroke = edgeStroke, bias = 0.01f)
-
-    // 3b. Controladora MPPT Epever XTRA 2210N junto ao corta-fogo
-    addBox3D(quads, Vec3(-0.76f, 0.14f, 0.08f), Vec3(-0.60f, 0.31f, 0.32f), Color.White, stroke = Color(0x773E7FA5), bias = 0.09f)
-    addBox3D(quads, Vec3(-0.77f, 0.21f, 0.13f), Vec3(-0.75f, 0.27f, 0.27f), if (online) SolaxTeal else Color(0xFF94A3B8), stroke = null, bias = 0.10f)
-
-    // 3c. BATERIA AUTOMOTIVA 12V 80Ah EM DESTAQUE NO COFRE DO MOTOR!
-    val batShell = if (online) Color(0xFFDFFBF4) else Color(0xFFE2E8F0)
-    addBox3D(quads, Vec3(-1.30f, 0.11f, 0.11f), Vec3(-0.90f, 0.32f, 0.44f), batShell, stroke = Color(0xAA15B89A), specular = 0.35f, bias = 0.11f)
-    if (online) {
-        val fillFrac = (socPercent / 100f).coerceIn(0.12f, 1f)
-        addBox3D(
-            quads,
-            Vec3(-1.29f, 0.115f, 0.12f),
-            Vec3(-0.91f, 0.12f + 0.19f * fillFrac, 0.43f),
-            SolaxTeal,
-            alpha = 0.90f,
-            stroke = null,
-            bias = 0.12f
-        )
-    }
-    // Bornes (+) vermelho e (-) azul-marinho no topo da bateria
-    addBox3D(quads, Vec3(-1.01f, 0.32f, 0.18f), Vec3(-0.95f, 0.355f, 0.24f), Color(0xFFEF4444), stroke = null, bias = 0.13f)
-    addBox3D(quads, Vec3(-1.01f, 0.32f, 0.34f), Vec3(-0.95f, 0.355f, 0.40f), NavyPrimary, stroke = null, bias = 0.13f)
-
-    // 4. Corpo Inferior da Cabine Dupla (-0.56 .. +0.62) — dividido por lados para ordenação Z perfeita
-    addBox3D(quads, Vec3(-0.56f, 0.03f, -0.59f), Vec3(0.62f, 0.37f, 0.59f), silverBody, stroke = edgeStroke, specular = 0.26f, bias = 0.02f)
-    // Estribo lateral prateado/grafite
-    addBox3D(quads, Vec3(-0.50f, -0.02f, 0.58f), Vec3(0.56f, 0.02f, 0.63f), darkTrim, stroke = null, bias = 0.07f)
-
-    // 5. Caçamba Traseira da Amarok (+0.62 .. +1.54) + Santantônio Esportivo (Sportbar)!
-    addBox3D(quads, Vec3(0.62f, 0.04f, -0.55f), Vec3(1.50f, 0.16f, 0.55f), bedInterior, stroke = null, bias = -0.02f)
-    addBox3D(quads, Vec3(0.62f, 0.04f, -0.59f), Vec3(1.54f, 0.38f, -0.49f), silverBody, stroke = edgeStroke, specular = 0.24f, bias = -0.01f)
-    addBox3D(quads, Vec3(0.62f, 0.04f, 0.49f), Vec3(1.54f, 0.38f, 0.59f), silverBody, stroke = edgeStroke, specular = 0.24f, bias = 0.06f)
-    addBox3D(quads, Vec3(0.72f, 0.03f, 0.58f), Vec3(1.16f, 0.16f, 0.615f), silverSide, stroke = edgeStroke, bias = 0.08f)
-    addBox3D(quads, Vec3(1.44f, 0.04f, -0.58f), Vec3(1.54f, 0.37f, 0.58f), silverSide, stroke = edgeStroke, bias = 0.03f)
-    // Lanternas traseiras
-    addBox3D(quads, Vec3(1.52f, 0.19f, 0.48f), Vec3(1.555f, 0.35f, 0.58f), Color(0xFFEF4444), stroke = null, bias = 0.07f)
-
-    // Santantônio aerodinâmico prateado (marca registrada da Amarok Highline/Extreme atrás da cabine!)
-    quads.add(
-        Quad3D(
-            verts = listOf(
-                Vec3(0.58f, 0.38f, 0.56f),
-                Vec3(0.96f, 0.38f, 0.56f),
-                Vec3(0.66f, 0.63f, 0.50f),
-                Vec3(0.56f, 0.64f, 0.50f)
-            ),
-            baseColor = silverSide,
-            strokeColor = edgeStroke,
-            layerBias = 0.07f
-        )
-    )
-    quads.add(
-        Quad3D(
-            verts = listOf(
-                Vec3(0.96f, 0.38f, -0.56f),
-                Vec3(0.58f, 0.38f, -0.56f),
-                Vec3(0.56f, 0.64f, -0.50f),
-                Vec3(0.66f, 0.63f, -0.50f)
-            ),
-            baseColor = silverSide,
-            strokeColor = edgeStroke,
-            layerBias = -0.01f
-        )
-    )
-
-    // 6. Cabine Superior (Para-brisa + Janelas 4 Portas + Teto)
-    val roofMinX = -0.24f
-    val roofMaxX = 0.58f
-    val roofY = 0.68f
-    addBox3D(quads, Vec3(roofMinX, 0.63f, -0.50f), Vec3(roofMaxX, roofY, 0.50f), silverBody, stroke = edgeStroke, specular = 0.30f, bias = 0.06f)
-
-    // Para-brisa dianteiro
-    quads.add(
-        Quad3D(
-            verts = listOf(
-                Vec3(-0.55f, 0.37f, 0.53f),
-                Vec3(-0.55f, 0.37f, -0.53f),
-                Vec3(roofMinX, 0.65f, -0.48f),
-                Vec3(roofMinX, 0.65f, 0.48f)
-            ),
-            baseColor = glassTint,
-            alpha = 0.48f,
-            strokeColor = Color(0x88FFFFFF),
-            specularBoost = 0.45f,
-            layerBias = 0.05f
-        )
-    )
-    // Janela lateral direita (+Z) com divisória central das portas
-    quads.add(
-        Quad3D(
-            verts = listOf(
-                Vec3(-0.52f, 0.37f, 0.56f),
-                Vec3(0.58f, 0.37f, 0.56f),
-                Vec3(0.56f, 0.64f, 0.49f),
-                Vec3(-0.22f, 0.64f, 0.49f)
-            ),
-            baseColor = Color(0xFF5B7696),
-            alpha = 0.54f,
-            strokeColor = Color(0x99E2E8F0),
-            specularBoost = 0.38f,
-            layerBias = 0.07f
-        )
-    )
-    addBox3D(quads, Vec3(0.13f, 0.37f, 0.50f), Vec3(0.19f, 0.64f, 0.57f), silverBody, stroke = null, bias = 0.08f)
-    // Retrovisor lateral direito
-    addBox3D(quads, Vec3(-0.44f, 0.39f, 0.57f), Vec3(-0.34f, 0.46f, 0.68f), silverBody, stroke = edgeStroke, bias = 0.10f)
-
-    // 7. CAPÔ EM CORTE TRANSLÚCIDO (Cutaway Hood) revelando a bateria e a fiação no cofre!
-    quads.add(
-        Quad3D(
-            verts = listOf(
-                Vec3(-1.46f, 0.34f, 0.52f),
-                Vec3(-0.56f, 0.37f, 0.52f),
-                Vec3(-0.56f, 0.37f, -0.52f),
-                Vec3(-1.46f, 0.34f, -0.52f)
-            ),
-            baseColor = Color.White,
-            alpha = 0.22f,
-            strokeColor = Color(0x8894A3B8),
-            strokeWidth = 1.4f,
-            specularBoost = 0.35f,
-            layerBias = 0.22f
-        )
-    )
-
-    // 8. PLACA SOLAR FOTOVOLTAICA 200 Wp NO TETO DA AMAROK!
-    addBox3D(quads, Vec3(-0.20f, 0.68f, -0.42f), Vec3(-0.14f, 0.725f, -0.36f), darkTrim, stroke = null, bias = 0.09f)
-    addBox3D(quads, Vec3(-0.20f, 0.68f, 0.36f), Vec3(-0.14f, 0.725f, 0.42f), darkTrim, stroke = null, bias = 0.09f)
-    addBox3D(quads, Vec3(0.48f, 0.68f, -0.42f), Vec3(0.54f, 0.725f, -0.36f), darkTrim, stroke = null, bias = 0.09f)
-    addBox3D(quads, Vec3(0.48f, 0.68f, 0.36f), Vec3(0.54f, 0.725f, 0.42f), darkTrim, stroke = null, bias = 0.09f)
-
-    addBox3D(
-        quads,
-        Vec3(-0.23f, 0.725f, -0.46f),
-        Vec3(0.57f, 0.758f, 0.46f),
-        Color(0xFFE2E8F0),
-        stroke = Color(0xFF94A3B8),
-        specular = 0.40f,
-        bias = 0.12f
-    )
-    val pvCellColor = Color(
-        red = 0.15f + 0.05f * sunFactor,
-        green = 0.27f + 0.09f * sunFactor,
-        blue = 0.48f + 0.13f * sunFactor
-    )
-    quads.add(
-        Quad3D(
-            verts = listOf(
-                Vec3(-0.20f, 0.761f, 0.43f),
-                Vec3(0.54f, 0.761f, 0.43f),
-                Vec3(0.54f, 0.761f, -0.43f),
-                Vec3(-0.20f, 0.761f, -0.43f)
-            ),
-            baseColor = pvCellColor,
-            strokeColor = Color(0xAACBD5E1),
-            specularBoost = 0.55f,
-            layerBias = 0.14f
-        )
-    )
-}
-
-private fun addWheel3D(
-    quads: MutableList<Quad3D>,
-    centerX: Float,
-    centerY: Float,
-    sideZ: Float,
-    isRightSide: Boolean,
-    bias: Float
-) {
-    val r = 0.245f
-    val halfW = 0.095f
-    val zInner = if (isRightSide) sideZ - halfW else sideZ + halfW
-    val zOuter = if (isRightSide) sideZ + halfW else sideZ - halfW
-    val segs = 14
-    val tireColor = Color(0xFF1E293B)
-    val rimColor = Color(0xFFE8EEF6)
-
-    val outerPts = ArrayList<Vec3>(segs)
-    val rimPts = ArrayList<Vec3>(segs)
-    for (i in 0 until segs) {
-        val ang = (2.0 * PI * i / segs).toFloat()
-        val dx = cos(ang) * r
-        val dy = sin(ang) * r
-        outerPts.add(Vec3(centerX + dx, centerY + dy, zOuter))
-        rimPts.add(Vec3(centerX + dx * 0.62f, centerY + dy * 0.62f, zOuter + (if (isRightSide) 0.006f else -0.006f)))
-
-        val nextAng = (2.0 * PI * ((i + 1) % segs) / segs).toFloat()
-        val ndx = cos(nextAng) * r
-        val ndy = sin(nextAng) * r
-        quads.add(
-            Quad3D(
-                verts = listOf(
-                    Vec3(centerX + dx, centerY + dy, zOuter),
-                    Vec3(centerX + ndx, centerY + ndy, zOuter),
-                    Vec3(centerX + ndx, centerY + ndy, zInner),
-                    Vec3(centerX + dx, centerY + dy, zInner)
-                ),
-                baseColor = tireColor,
-                strokeColor = null,
-                layerBias = bias
-            )
-        )
-    }
-    val orderedOuter = if (isRightSide) outerPts else outerPts.reversed()
-    val orderedRim = if (isRightSide) rimPts else rimPts.reversed()
-    quads.add(Quad3D(orderedOuter, tireColor, strokeColor = Color(0x440F172A), layerBias = bias + 0.01f))
-    quads.add(Quad3D(orderedRim, rimColor, strokeColor = Color(0x6664748B), specularBoost = 0.35f, layerBias = bias + 0.02f))
-}
-
-private fun DrawScope.drawRoofSolarPanelGrid(cam: Camera3D, sunFactor: Float) {
-    val xStart = -0.20f
-    val xEnd = 0.54f
-    val zStart = -0.43f
-    val zEnd = 0.43f
-    val y = 0.764f
-    val lineCol = Color(0xBBDCEBFA).copy(alpha = 0.45f + 0.25f * sunFactor)
-
-    for (i in 1..5) {
-        val t = i / 6f
-        val x = xStart + (xEnd - xStart) * t
-        drawLine(lineCol, cam.project(Vec3(x, y, zStart)), cam.project(Vec3(x, y, zEnd)), strokeWidth = 1.1f)
-    }
-    for (j in 1..3) {
-        val t = j / 4f
-        val z = zStart + (zEnd - zStart) * t
-        drawLine(lineCol, cam.project(Vec3(xStart, y, z)), cam.project(Vec3(xEnd, y, z)), strokeWidth = 1.1f)
-    }
-}
-
-private fun DrawScope.drawEnergyWiringAndPulses(
-    cam: Camera3D,
-    online: Boolean,
-    pvPowerWatts: Float,
-    genRatio: Float,
-    flowPhase: Float
-) {
-    val pvToBatteryWaypoints3D = listOf(
-        Vec3(0.14f, 0.705f, 0.20f),   // Embaixo da placa solar no teto
-        Vec3(-0.22f, 0.675f, 0.36f),  // Borda dianteira sob a placa
-        Vec3(-0.54f, 0.38f, 0.42f),   // Coluna A até o cofre
-        Vec3(-0.68f, 0.26f, 0.22f),   // Controladora MPPT Epever
-        Vec3(-0.84f, 0.25f, 0.22f),   // Saída regulada 12V
-        Vec3(-0.98f, 0.34f, 0.21f)    // Borne (+) da Bateria no cofre do motor
-    )
-
-    val mpptToCabinWaypoints3D = listOf(
-        Vec3(-0.68f, 0.22f, 0.18f),
-        Vec3(-0.42f, 0.20f, -0.06f),
-        Vec3(-0.06f, 0.20f, -0.22f)
-    )
-
-    val main2D = pvToBatteryWaypoints3D.map { cam.project(it) }
-    val branch2D = mpptToCabinWaypoints3D.map { cam.project(it) }
-
-    drawPolylineSmooth(main2D, Color.White.copy(alpha = 0.78f), strokeWidth = 6.5f)
-    drawPolylineSmooth(main2D, CableBlue, strokeWidth = 3.4f)
-
-    drawPolylineSmooth(branch2D, Color.White.copy(alpha = 0.58f), strokeWidth = 4.8f)
-    drawPolylineSmooth(branch2D, CableBlue.copy(alpha = 0.78f), strokeWidth = 2.5f)
-
-    drawCircle(Color.White, radius = 5.2f, center = main2D.first())
-    drawCircle(CableBlue, radius = 3.2f, center = main2D.first())
-    drawCircle(Color.White, radius = 5.2f, center = main2D[3])
-    drawCircle(SolaxTeal, radius = 3.2f, center = main2D[3])
-    drawCircle(Color.White, radius = 5.6f, center = main2D.last())
-    drawCircle(SolaxTeal, radius = 3.6f, center = main2D.last())
-
-    if (online && pvPowerWatts >= 0.5f) {
-        val pulseCount = when {
-            genRatio > 0.6f -> 5
-            genRatio > 0.25f -> 4
-            else -> 3
-        }
-        val speedMul = 0.7f + genRatio * 1.4f
-        val glowAlpha = (0.48f + 0.52f * genRatio).coerceIn(0.42f, 1f)
-
-        for (i in 0 until pulseCount) {
-            val t = ((flowPhase * speedMul) + i.toFloat() / pulseCount) % 1f
-            val pos = samplePolyline(main2D, t)
-            val tailPos = samplePolyline(main2D, (t - 0.048f).coerceAtLeast(0f))
-
-            drawLine(
-                color = CableGlowCyan.copy(alpha = 0.44f * glowAlpha),
-                start = tailPos,
-                end = pos,
-                strokeWidth = 9.5f,
-                cap = StrokeCap.Round
-            )
-            drawLine(
-                color = Color(0xFFE6FFFA).copy(alpha = 0.96f * glowAlpha),
-                start = tailPos,
-                end = pos,
-                strokeWidth = 4.0f,
-                cap = StrokeCap.Round
-            )
-            drawCircle(CableGlowCyan.copy(alpha = glowAlpha), radius = 4.6f, center = pos)
-        }
-
-        val tb = ((flowPhase * speedMul * 0.8f) + 0.35f) % 1f
-        val bPos = samplePolyline(branch2D, tb)
-        drawCircle(CableGlowCyan.copy(alpha = 0.75f * glowAlpha), radius = 3.8f, center = bPos)
-    }
-}
-
-private fun DrawScope.drawPolylineSmooth(pts: List<Offset>, color: Color, strokeWidth: Float) {
-    if (pts.size < 2) return
-    val p = Path().apply {
-        moveTo(pts[0].x, pts[0].y)
-        for (i in 1 until pts.size) lineTo(pts[i].x, pts[i].y)
-    }
-    drawPath(p, color, style = Stroke(width = strokeWidth, cap = StrokeCap.Round, join = StrokeJoin.Round))
-}
-
-private fun samplePolyline(pts: List<Offset>, tNormalized: Float): Offset {
-    if (pts.isEmpty()) return Offset.Zero
-    if (pts.size == 1) return pts[0]
-    var totalLen = 0f
-    val segLens = FloatArray(pts.size - 1)
-    for (i in 0 until pts.size - 1) {
-        val dx = pts[i + 1].x - pts[i].x
-        val dy = pts[i + 1].y - pts[i].y
-        val d = sqrt(dx * dx + dy * dy)
-        segLens[i] = d
-        totalLen += d
-    }
-    if (totalLen <= 1e-4f) return pts[0]
-    var target = tNormalized.coerceIn(0f, 1f) * totalLen
-    for (i in segLens.indices) {
-        if (target <= segLens[i] || i == segLens.lastIndex) {
-            val localT = if (segLens[i] > 1e-4f) (target / segLens[i]).coerceIn(0f, 1f) else 0f
-            return Offset(
-                x = pts[i].x + (pts[i + 1].x - pts[i].x) * localT,
-                y = pts[i].y + (pts[i + 1].y - pts[i].y) * localT
-            )
-        }
-        target -= segLens[i]
-    }
-    return pts.last()
+import kotlin.random.Random
+
+private const val REF_IMG_W = 571f
+private const val REF_IMG_H = 490f
+private const val REF_CROP_TOP_Y = 165f
+
+private fun AlertTone.toAttentionColor(): Color? = when (this) {
+    AlertTone.ERROR -> AlertErrorText
+    AlertTone.WARN -> AlertWarnText
+    AlertTone.NONE -> null
 }
 
 /**
- * Nuvens 3D cinzas volumétricas contínuas (usando união booleana PathOperation.Union
- * para silhueta limpa de estúdio, sem costuras internas de círculos sobrepostos!).
+ * Polilinha pré-processada com cantos suavizados, comprimentos acumulados e normais
+ * no espaço de referência (571x1024) para amostragem rápida sem alocação por quadro.
  */
-private fun DrawScope.drawReactive3DGrayClouds(
-    cam: Camera3D,
-    cloudFactor: Float,
-    driftPhase: Float
-) {
-    val driftX = sin(driftPhase) * 0.07f
-    val driftZ = cos(driftPhase * 0.7f) * 0.04f
+private class PrecomputedCablePath(rawPoints: List<Offset>) {
+    val points: List<Offset> = smoothCorners(rawPoints)
+    private val cumLengths: FloatArray
+    private val segNormals: Array<Offset>
+    val totalLength: Float
 
-    if (cloudFactor > 0.25f) {
-        val roofShadowCenter = cam.project(Vec3(0.15f, 0.77f, 0.0f))
-        drawCircle(
-            brush = Brush.radialGradient(
-                colors = listOf(Color(0xFF475569).copy(alpha = 0.20f * cloudFactor), Color.Transparent),
-                center = roofShadowCenter,
-                radius = size.minDimension * 0.21f
-            ),
-            radius = size.minDimension * 0.21f,
-            center = roofShadowCenter
+    init {
+        val n = points.size
+        cumLengths = FloatArray(n)
+        segNormals = Array((n - 1).coerceAtLeast(1)) { Offset(0f, -1f) }
+        var acc = 0f
+        for (i in 0 until n - 1) {
+            val dx = points[i + 1].x - points[i].x
+            val dy = points[i + 1].y - points[i].y
+            val len = sqrt(dx * dx + dy * dy)
+            acc += len
+            cumLengths[i + 1] = acc
+            segNormals[i] = if (len > 1e-4f) Offset(-dy / len, dx / len) else Offset(0f, -1f)
+        }
+        totalLength = acc.coerceAtLeast(1f)
+    }
+
+    fun sampleAtDistance(dist: Float): Pair<Offset, Offset> {
+        if (points.isEmpty()) return Offset.Zero to Offset(0f, -1f)
+        if (points.size == 1) return points[0] to Offset(0f, -1f)
+        val clamped = dist.coerceIn(0f, totalLength)
+        var lo = 0
+        var hi = points.lastIndex - 1
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (cumLengths[mid + 1] < clamped) lo = mid + 1 else hi = mid
+        }
+        val segStart = cumLengths[lo]
+        val segLen = (cumLengths[lo + 1] - segStart).coerceAtLeast(1e-4f)
+        val localT = ((clamped - segStart) / segLen).coerceIn(0f, 1f)
+        val a = points[lo]
+        val b = points[lo + 1]
+        val pos = Offset(a.x + (b.x - a.x) * localT, a.y + (b.y - a.y) * localT)
+        return pos to segNormals[lo]
+    }
+
+    companion object {
+        private fun smoothCorners(pts: List<Offset>): List<Offset> {
+            if (pts.size < 3) return pts
+            val out = ArrayList<Offset>(pts.size * 3)
+            out.add(pts.first())
+            for (i in 1 until pts.lastIndex) {
+                val prev = pts[i - 1]
+                val cur = pts[i]
+                val next = pts[i + 1]
+                val v1 = prev - cur
+                val v2 = next - cur
+                val l1 = sqrt(v1.x * v1.x + v1.y * v1.y)
+                val l2 = sqrt(v2.x * v2.x + v2.y * v2.y)
+                val pull = min(7.5f, min(l1, l2) * 0.32f)
+                if (pull > 0.8f && l1 > 1e-3f && l2 > 1e-3f) {
+                    val pIn = cur + Offset(v1.x / l1 * pull, v1.y / l1 * pull)
+                    val pOut = cur + Offset(v2.x / l2 * pull, v2.y / l2 * pull)
+                    out.add(pIn)
+                    out.add(Offset((pIn.x + 2f * cur.x + pOut.x) * 0.25f, (pIn.y + 2f * cur.y + pOut.y) * 0.25f))
+                    out.add(pOut)
+                } else {
+                    out.add(cur)
+                }
+            }
+            out.add(pts.last())
+            return out
+        }
+    }
+}
+
+/**
+ * Partícula individual de energia seguindo exatamente o modelo físico do `SocBarAnimator` do site:
+ * velocidade individual (`0.72..1.40`), raio variável (`0.95..2.05`), oscilação senoidal transversal
+ * e desvanecimento suave quando a corrente cessa.
+ */
+private class CableParticle(
+    var s: Float,
+    val radiusRef: Float,
+    val speedMul: Float,
+    var alpha: Float,
+    var phase: Float,
+    val wobbleAmpRef: Float
+)
+
+private class CableChannelAnimator(
+    val path: PrecomputedCablePath,
+    seed: Int
+) {
+    private val rng = Random(seed)
+    val particles = ArrayList<CableParticle>(32)
+    var sheenPos: Float = -0.25f
+
+    private fun spawnParticle(randomAlongPath: Boolean): CableParticle {
+        val r = 0.95f + rng.nextFloat() * 1.10f
+        return CableParticle(
+            s = if (randomAlongPath) rng.nextFloat() * path.totalLength else -r * 2.5f - rng.nextFloat() * 12f,
+            radiusRef = r,
+            speedMul = 0.72f + rng.nextFloat() * 0.68f,
+            alpha = 0.48f + rng.nextFloat() * 0.48f,
+            phase = rng.nextFloat() * (2f * PI.toFloat()),
+            wobbleAmpRef = 0.30f + rng.nextFloat() * 0.65f
         )
     }
 
-    val formations = listOf(
-        Triple(Vec3(0.16f + driftX, 1.24f, -0.04f + driftZ), 1.04f, (cloudFactor / 0.60f).coerceIn(0f, 1f)),
-        Triple(Vec3(-0.46f - driftX * 0.8f, 1.18f, 0.22f), 0.86f, ((cloudFactor - 0.24f) / 0.55f).coerceIn(0f, 1f)),
-        Triple(Vec3(0.70f + driftX * 0.6f, 1.29f, 0.16f - driftZ), 0.90f, ((cloudFactor - 0.48f) / 0.45f).coerceIn(0f, 1f))
-    )
-
-    val darkness = (0.16f + 0.48f * cloudFactor).coerceIn(0.16f, 0.64f)
-    val cloudTopColor = Color(
-        red = 0.95f - darkness * 0.28f,
-        green = 0.96f - darkness * 0.27f,
-        blue = 0.99f - darkness * 0.23f
-    )
-    val cloudMidColor = Color(
-        red = 0.82f - darkness * 0.30f,
-        green = 0.85f - darkness * 0.29f,
-        blue = 0.90f - darkness * 0.24f
-    )
-    val cloudShadowColor = Color(
-        red = 0.68f - darkness * 0.28f,
-        green = 0.72f - darkness * 0.27f,
-        blue = 0.79f - darkness * 0.22f
-    )
-
-    for ((anchor3D, scaleMul, localVis) in formations) {
-        if (localVis <= 0.02f) continue
-        val c = cam.project(anchor3D)
-        val r = size.minDimension * 0.072f * scaleMul * (0.80f + 0.20f * localVis)
-        val alpha = (localVis * 0.94f).coerceIn(0f, 0.95f)
-
-        val puffs = listOf(
-            Triple(-1.05f, 0.18f, 0.70f),
-            Triple(-0.48f, -0.18f, 0.94f),
-            Triple(0.24f, -0.22f, 1.04f),
-            Triple(0.95f, 0.14f, 0.76f),
-            Triple(-0.12f, 0.22f, 0.86f),
-            Triple(0.48f, 0.22f, 0.80f)
-        )
-
-        fun buildUnifiedCloudPath(offsetY: Float): Path {
-            var unified = Path().apply {
-                addRoundRect(
-                    androidx.compose.ui.geometry.RoundRect(
-                        rect = Rect(c.x - r * 1.15f, c.y - r * 0.10f + offsetY, c.x + r * 1.15f, c.y + r * 0.72f + offsetY),
-                        cornerRadius = CornerRadius(r * 0.45f, r * 0.45f)
-                    )
-                )
+    fun syncInitialIfNeeded(flow: CableFlowMetrics, countScale: Float = 1f) {
+        if (flow.hasCurrent && particles.isEmpty()) {
+            val target = max(4, (flow.targetParticleCount * countScale).roundToInt())
+            for (i in 0 until target) {
+                // Distribui uniformemente com leve jitter orgânico já no primeiro frame (inclusive Previews)
+                val p = spawnParticle(randomAlongPath = false)
+                p.s = ((i + 0.18f + rng.nextFloat() * 0.64f) / target) * path.totalLength
+                particles.add(p)
             }
-            for ((ox, oy, rr) in puffs) {
-                val sub = Path().apply {
-                    val cx = c.x + ox * r
-                    val cy = c.y + oy * r + offsetY
-                    val rad = r * rr
-                    addOval(Rect(cx - rad, cy - rad, cx + rad, cy + rad))
-                }
-                val res = Path()
-                res.op(unified, sub, PathOperation.Union)
-                unified = res
-            }
-            return unified
+            sheenPos = 0.42f
+        }
+    }
+
+    fun step(dtSec: Float, flow: CableFlowMetrics, countScale: Float = 1f) {
+        val dt = dtSec.coerceIn(0.001f, 0.05f)
+        val targetCount = if (flow.hasCurrent) max(4, (flow.targetParticleCount * countScale).roundToInt()) else 0
+
+        while (particles.size < targetCount) {
+            particles.add(spawnParticle(randomAlongPath = particles.isEmpty()))
         }
 
-        val shadowSil = buildUnifiedCloudPath(r * 0.15f)
-        val mainSil = buildUnifiedCloudPath(0f)
+        if (flow.hasCurrent) {
+            sheenPos += dt * flow.sheenSpeedPerSec * 0.55f
+            if (sheenPos > 1.30f) sheenPos = -0.30f
+        }
 
-        drawPath(shadowSil, color = cloudShadowColor.copy(alpha = alpha * 0.82f))
+        val baseSpeed = if (flow.hasCurrent) flow.baseSpeedPxPerSec else 8f
+        var i = particles.lastIndex
+        while (i >= 0) {
+            val p = particles[i]
+            p.s += baseSpeed * p.speedMul * dt
+            p.phase += dt * (2.2f + flow.powerNorm * 3.0f)
+
+            if (!flow.hasCurrent) {
+                p.alpha -= dt * 1.15f
+                if (p.alpha <= 0.02f) {
+                    particles.removeAt(i)
+                }
+            } else if (p.s - p.radiusRef * 3f > path.totalLength) {
+                if (particles.size > targetCount) {
+                    particles.removeAt(i)
+                } else {
+                    p.s = -p.radiusRef * 2.2f - rng.nextFloat() * 10f
+                    p.alpha = 0.48f + rng.nextFloat() * 0.48f
+                }
+            }
+            i--
+        }
+    }
+}
+
+private val CABLE_PV_INNER_RAW = listOf(
+    Offset(369f, 322f),
+    Offset(387f, 336f),
+    Offset(395f, 352f),
+    Offset(406f, 415f),
+    Offset(407f, 464f),
+    Offset(403f, 474f),
+    Offset(377f, 489f),
+    Offset(374f, 486f),
+    Offset(374f, 472f)
+)
+
+private val CABLE_PV_OUTER_RAW = listOf(
+    Offset(375f, 319f),
+    Offset(393f, 333f),
+    Offset(401f, 349f),
+    Offset(412f, 413f),
+    Offset(413f, 467f),
+    Offset(408f, 479f),
+    Offset(372f, 498f),
+    Offset(369f, 495f),
+    Offset(369f, 475f)
+)
+
+private val CABLE_MPPT_TO_BAT_RAW = listOf(
+    Offset(364f, 478f),
+    Offset(364f, 498f),
+    Offset(359f, 505f),
+    Offset(276f, 548f),
+    Offset(270f, 545f),
+    Offset(251f, 492f),
+    Offset(237f, 473f),
+    Offset(142f, 422f),
+    Offset(132f, 421f),
+    Offset(118f, 429f)
+)
+
+/**
+ * Cena interativa da Volkswagen Amarok baseada na imagem isométrica oficial em corte:
+ * - Cabos seguem a lógica exata de partículas do site (`SocBarAnimator`), ficando translúcidos quando sem corrente;
+ * - Bateria no cofre sobe/desce de nível em perspectiva 3D conforme a porcentagem atual (SOC%);
+ * - Falhas/avisos mudam a cor do componente afetado para a mesma cor de atenção do aviso;
+ * - Nuvens volumétricas surgem em baixa geração e a placa solar ganha reflexo especular conforme a potência gerada.
+ */
+@Composable
+fun AmarokSolar3DScene(
+    online: Boolean,
+    reading: TelemetryReading?,
+    installedSolarWatts: Float,
+    onOpenSolar: () -> Unit = {},
+    onOpenBattery: () -> Unit = {},
+    onOpenDevices: () -> Unit = {},
+    showCallouts: Boolean = true,
+    modifier: Modifier = Modifier
+) {
+    val amarokBitmap = ImageBitmap.imageResource(id = R.drawable.amarok_solar_cutaway)
+
+    val metrics = remember(online, reading, installedSolarWatts) {
+        AmarokSceneLogic.computeSceneMetrics(
+            online = online,
+            reading = reading,
+            installedSolarWatts = installedSolarWatts.toDouble()
+        )
+    }
+
+    val smoothReflection by animateFloatAsState(
+        targetValue = metrics.solarReflectionIntensity,
+        animationSpec = tween(650),
+        label = "solarReflection"
+    )
+    val smoothCloudFactor by animateFloatAsState(
+        targetValue = metrics.cloudFactor,
+        animationSpec = tween(750),
+        label = "cloudFactor"
+    )
+    val smoothSocFrac by animateFloatAsState(
+        targetValue = metrics.batteryFillFraction,
+        animationSpec = tween(700),
+        label = "batteryFill"
+    )
+
+    val pvInnerAnim = remember { CableChannelAnimator(PrecomputedCablePath(CABLE_PV_INNER_RAW), seed = 101) }
+    val pvOuterAnim = remember { CableChannelAnimator(PrecomputedCablePath(CABLE_PV_OUTER_RAW), seed = 202) }
+    val batCableAnim = remember { CableChannelAnimator(PrecomputedCablePath(CABLE_MPPT_TO_BAT_RAW), seed = 303) }
+
+    pvInnerAnim.syncInitialIfNeeded(metrics.pvCableFlow, countScale = 0.52f)
+    pvOuterAnim.syncInitialIfNeeded(metrics.pvCableFlow, countScale = 0.52f)
+    batCableAnim.syncInitialIfNeeded(metrics.batteryCableFlow, countScale = 1.0f)
+
+    val latestMetrics by rememberUpdatedState(metrics)
+    var frameTick by remember { mutableLongStateOf(0L) }
+    var elapsedSec by remember { mutableFloatStateOf(0f) }
+
+    LaunchedEffect(
+        online,
+        metrics.pvCableFlow.hasCurrent,
+        metrics.batteryCableFlow.hasCurrent,
+        metrics.attention
+    ) {
+        var lastNanos = 0L
+        while (true) {
+            withFrameNanos { nowNanos ->
+                val dt = if (lastNanos == 0L) 0.016f else ((nowNanos - lastNanos) / 1_000_000_000f).coerceIn(0.001f, 0.05f)
+                lastNanos = nowNanos
+                elapsedSec = (elapsedSec + dt) % 3600f
+
+                val cur = latestMetrics
+                pvInnerAnim.step(dt, cur.pvCableFlow, countScale = 0.52f)
+                pvOuterAnim.step(dt, cur.pvCableFlow, countScale = 0.52f)
+                batCableAnim.step(dt, cur.batteryCableFlow, countScale = 1.0f)
+                frameTick = nowNanos
+            }
+            val cur = latestMetrics
+            val anyParticlesLeft = pvInnerAnim.particles.isNotEmpty() ||
+                pvOuterAnim.particles.isNotEmpty() ||
+                batCableAnim.particles.isNotEmpty()
+            val hasAnyAlert = cur.attention.batteryTone != AlertTone.NONE ||
+                cur.attention.solarTone != AlertTone.NONE ||
+                cur.attention.controllerTone != AlertTone.NONE
+            if (!cur.pvCableFlow.hasCurrent &&
+                !cur.batteryCableFlow.hasCurrent &&
+                !anyParticlesLeft &&
+                !hasAnyAlert &&
+                cur.solarReflectionIntensity <= 0.02f &&
+                cur.cloudFactor <= 0.02f
+            ) {
+                break
+            }
+        }
+    }
+
+    val infinite = rememberInfiniteTransition(label = "amarokAmbient")
+    val cloudDrift by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * PI).toFloat(),
+        animationSpec = infiniteRepeatable(tween(11000, easing = LinearEasing), RepeatMode.Restart),
+        label = "cloudDrift"
+    )
+    val solarSweepRaw by infinite.animateFloat(
+        initialValue = 0f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(3400, easing = LinearEasing), RepeatMode.Restart),
+        label = "solarGlintSweep"
+    )
+    // Inicia centralizado sobre a placa (0.46) para que até quadros estáticos mostrem o reflexo de vidro!
+    val solarSweep = -0.30f + ((solarSweepRaw + 0.45f) % 1f) * 1.60f
+    val alertPulse by infinite.animateFloat(
+        initialValue = 0.35f,
+        targetValue = 1.0f,
+        animationSpec = infiniteRepeatable(tween(850, easing = LinearEasing), RepeatMode.Reverse),
+        label = "alertPulse"
+    )
+
+    val batteryAlertColor = metrics.attention.batteryTone.toAttentionColor()
+    val solarAlertColor = metrics.attention.solarTone.toAttentionColor()
+    val controllerAlertColor = metrics.attention.controllerTone.toAttentionColor()
+    val pvCableAlertColor = metrics.attention.pvCableTone.toAttentionColor()
+    val batCableAlertColor = metrics.attention.batteryCableTone.toAttentionColor()
+
+    BoxWithConstraints(modifier = modifier.fillMaxSize()) {
+        val boxW = maxWidth.value.coerceAtLeast(1f)
+        val boxH = maxHeight.value.coerceAtLeast(1f)
+        val scaleDp = min(boxW / REF_IMG_W, boxH / REF_IMG_H)
+        val imgLeftDp = (boxW - REF_IMG_W * scaleDp) * 0.5f
+        val imgTopDp = (boxH - REF_IMG_H * scaleDp) * 0.5f
+
+        Canvas(
+            modifier = Modifier
+                .fillMaxSize()
+                .pointerInput(online) {
+                    detectTapGestures { tap ->
+                        val s = min(size.width / REF_IMG_W, size.height / REF_IMG_H)
+                        if (s <= 0f) return@detectTapGestures
+                        val lx = (size.width - REF_IMG_W * s) * 0.5f
+                        val ty = (size.height - REF_IMG_H * s) * 0.5f
+                        val ox = (tap.x - lx) / s
+                        val oy = (tap.y - ty) / s + REF_CROP_TOP_Y
+
+                        when {
+                            // Toque direto na Placa Solar do teto
+                            ox in 220f..400f && oy in 275f..370f -> onOpenSolar()
+                            // Toque direto na Bateria no cofre dianteiro
+                            ox in 68f..145f && oy in 420f..496f -> onOpenBattery()
+                            // Toque direto na Controladora MPPT na lateral em corte
+                            ox in 342f..398f && oy in 435f..492f -> onOpenDevices()
+                        }
+                    }
+                }
+        ) {
+            // Lê frameTick para redesenhar suavemente as partículas integradas por dt
+            val tickRead = frameTick
+            if (tickRead == Long.MIN_VALUE) return@Canvas
+
+            val scale = min(size.width / REF_IMG_W, size.height / REF_IMG_H)
+            val drawW = REF_IMG_W * scale
+            val drawH = REF_IMG_H * scale
+            val leftX = (size.width - drawW) * 0.5f
+            val topY = (size.height - drawH) * 0.5f
+
+            fun pt(origX: Float, origY: Float): Offset = Offset(
+                x = leftX + origX * scale,
+                y = topY + (origY - REF_CROP_TOP_Y) * scale
+            )
+
+            // 1. Claridade / Corona Solar no céu conforme a potência gerada
+            if (smoothReflection > 0.04f) {
+                drawStrongSunlightSkyGlow(::pt, scale, smoothReflection)
+            }
+
+            // 2. Imagem base em corte da Volkswagen Amarok (sem artefatos estáticos)
+            drawImage(
+                image = amarokBitmap,
+                dstOffset = IntOffset(leftX.roundToInt(), topY.roundToInt()),
+                dstSize = IntSize(drawW.roundToInt().coerceAtLeast(1), drawH.roundToInt().coerceAtLeast(1)),
+                filterQuality = FilterQuality.High
+            )
+
+            // Sombra atmosférica fria suave sobre o teto quando nublado
+            if (smoothCloudFactor > 0.20f) {
+                val roofCenter = pt(312f, 330f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color(0xFF334155).copy(alpha = 0.13f * smoothCloudFactor),
+                            Color.Transparent
+                        ),
+                        center = roofCenter,
+                        radius = 145f * scale
+                    ),
+                    radius = 145f * scale,
+                    center = roofCenter
+                )
+            }
+
+            // 3. Reflexo Solar Dinâmico na Placa Fotovoltaica + Cor de Atenção se houver erro FV
+            drawSolarPanelReflectionAndAlert(
+                pt = ::pt,
+                scale = scale,
+                reflectionIntensity = smoothReflection,
+                sweepPhase = solarSweep,
+                alertColor = solarAlertColor,
+                alertPulse = alertPulse
+            )
+
+            // 4. Controladora MPPT na cabine em corte (LED de status ou Cor de Atenção em falha)
+            drawMpptControllerOverlay(
+                pt = ::pt,
+                scale = scale,
+                online = online,
+                isCharging = metrics.pvCableFlow.hasCurrent || metrics.batteryCableFlow.hasCurrent,
+                alertColor = controllerAlertColor,
+                alertPulse = alertPulse
+            )
+
+            // 5. Bateria 12V no cofre do motor subindo de nível (0%..100%) + Cor de Atenção em falha
+            drawIsometricBatteryLevelAndAlert(
+                pt = ::pt,
+                scale = scale,
+                online = online,
+                socFraction = smoothSocFrac,
+                alertColor = batteryAlertColor,
+                alertPulse = alertPulse
+            )
+
+            // 6. Cabos Reativos (Partículas estilo SocBarAnimator do site OU translúcidos sem corrente + Cor de Atenção)
+            drawReactiveCableChannel(
+                pt = ::pt,
+                scale = scale,
+                animator = pvInnerAnim,
+                flow = metrics.pvCableFlow,
+                alertColor = pvCableAlertColor,
+                strokeScale = 0.88f
+            )
+            drawReactiveCableChannel(
+                pt = ::pt,
+                scale = scale,
+                animator = pvOuterAnim,
+                flow = metrics.pvCableFlow,
+                alertColor = pvCableAlertColor,
+                strokeScale = 0.88f
+            )
+            drawReactiveCableChannel(
+                pt = ::pt,
+                scale = scale,
+                animator = batCableAnim,
+                flow = metrics.batteryCableFlow,
+                alertColor = batCableAlertColor,
+                strokeScale = 1.05f
+            )
+
+            // 7. Nuvens Cinzas Volumétricas Suaves no céu quando a geração cai
+            if (smoothCloudFactor > 0.02f) {
+                drawStudioVolumetricClouds(
+                    pt = ::pt,
+                    scale = scale,
+                    cloudFactor = smoothCloudFactor,
+                    driftPhase = cloudDrift
+                )
+            }
+
+            // 8. Linhas guias dos indicadores flutuantes ("Bateria >" e "Solar >") fiéis à imagem anexada
+            if (showCallouts) {
+                drawCalloutPointerLines(
+                    pt = ::pt,
+                    scale = scale,
+                    online = online,
+                    batteryAlertColor = batteryAlertColor,
+                    solarAlertColor = solarAlertColor
+                )
+            }
+        }
+
+        // Cartões flutuantes "Bateria >" (esquerda) e "Solar >" (topo-direita) posicionados sobre a imagem
+        if (showCallouts) {
+            FloatingSceneCallout(
+                valueText = if (online && reading != null) PtBrFormat.intOrDash(reading.batteryPower) else "—",
+                unitText = if (online && reading != null) "W" else "",
+                label = "Bateria",
+                highlightPercent = if (online && reading != null) "${PtBrFormat.dec(reading.batterySoc, 1)}%" else null,
+                highlightColor = SolaxTeal,
+                attentionColor = batteryAlertColor,
+                showChevron = true,
+                onClick = onOpenBattery,
+                modifier = Modifier.offset(
+                    x = (imgLeftDp + 48f * scaleDp).dp,
+                    y = (imgTopDp + (248f - REF_CROP_TOP_Y) * scaleDp).dp
+                )
+            )
+
+            FloatingSceneCallout(
+                valueText = if (online && reading != null) PtBrFormat.intOrDash(reading.pvPower) else "—",
+                unitText = if (online && reading != null) "W" else "",
+                label = "Solar",
+                attentionColor = solarAlertColor,
+                showChevron = true,
+                onClick = onOpenSolar,
+                modifier = Modifier.offset(
+                    x = (imgLeftDp + 354f * scaleDp).dp,
+                    y = (imgTopDp + (190f - REF_CROP_TOP_Y) * scaleDp).dp
+                )
+            )
+        }
+    }
+}
+
+private fun DrawScope.drawStrongSunlightSkyGlow(
+    pt: (Float, Float) -> Offset,
+    scale: Float,
+    reflectionIntensity: Float
+) {
+    // Centro e raio contidos dentro da área do hero para nunca criar linha dura no topo
+    val sunCenter = pt(455f, 245f)
+    val radius = 78f * scale * (0.80f + 0.20f * reflectionIntensity)
+    drawCircle(
+        brush = Brush.radialGradient(
+            colors = listOf(
+                Color(0xFFFFFBEB).copy(alpha = 0.56f * reflectionIntensity),
+                Color(0xFFFFE599).copy(alpha = 0.24f * reflectionIntensity),
+                Color(0xFFFFF8DC).copy(alpha = 0.06f * reflectionIntensity),
+                Color.Transparent
+            ),
+            center = sunCenter,
+            radius = radius
+        ),
+        radius = radius,
+        center = sunCenter
+    )
+
+    if (reflectionIntensity > 0.22f) {
+        val beamAlpha = ((reflectionIntensity - 0.22f) / 0.78f) * 0.18f
+        val beamPath = Path().apply {
+            val s1 = pt(415f, 222f)
+            val s2 = pt(485f, 246f)
+            val t2 = pt(394f, 322f)
+            val t1 = pt(236f, 332f)
+            moveTo(s1.x, s1.y)
+            lineTo(s2.x, s2.y)
+            lineTo(t2.x, t2.y)
+            lineTo(t1.x, t1.y)
+            close()
+        }
         drawPath(
-            path = mainSil,
-            brush = Brush.verticalGradient(
+            path = beamPath,
+            brush = Brush.linearGradient(
                 colors = listOf(
-                    cloudTopColor.copy(alpha = alpha),
-                    cloudMidColor.copy(alpha = alpha),
-                    cloudShadowColor.copy(alpha = alpha * 0.96f)
+                    Color.Transparent,
+                    Color(0xFFFFF9DB).copy(alpha = beamAlpha),
+                    Color(0xFFFFFBEB).copy(alpha = beamAlpha * 0.65f),
+                    Color.Transparent
                 ),
-                startY = c.y - r * 1.25f,
-                endY = c.y + r * 0.85f
+                start = pt(462f, 224f),
+                end = pt(295f, 350f)
             )
         )
     }
+}
+
+private fun DrawScope.drawSolarPanelReflectionAndAlert(
+    pt: (Float, Float) -> Offset,
+    scale: Float,
+    reflectionIntensity: Float,
+    sweepPhase: Float,
+    alertColor: Color?,
+    alertPulse: Float
+) {
+    val pLeft = pt(226f, 332f)
+    val pTop = pt(326f, 283f)
+    val pRight = pt(394f, 315f)
+    val pBottom = pt(293f, 366f)
+
+    val panelPath = Path().apply {
+        moveTo(pLeft.x, pLeft.y)
+        lineTo(pTop.x, pTop.y)
+        lineTo(pRight.x, pRight.y)
+        lineTo(pBottom.x, pBottom.y)
+        close()
+    }
+
+    if (reflectionIntensity > 0.02f) {
+        clipPath(panelPath) {
+            // 1. Reflexo amplo de céu/sol sobre toda a superfície de vidro temperado da placa
+            drawPath(
+                path = panelPath,
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color(0xFFBAE6FD).copy(alpha = 0.14f * reflectionIntensity),
+                        Color(0xFFFFFBEB).copy(alpha = 0.40f * reflectionIntensity),
+                        Color.White.copy(alpha = 0.48f * reflectionIntensity),
+                        Color(0xFF93C5FD).copy(alpha = 0.18f * reflectionIntensity),
+                        Color.Transparent
+                    ),
+                    start = pt(342f, 286f),
+                    end = pt(274f, 362f)
+                )
+            )
+
+            // Hotspot especular solar centralizado na metade superior da placa (longe do ponto da linha guia!)
+            val hotspot = pt(314f, 317f)
+            val glowRad = 98f * scale * (0.75f + 0.35f * reflectionIntensity)
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color(0xFFFFFDF4).copy(alpha = 0.56f * reflectionIntensity),
+                        Color(0xFFE0F2FE).copy(alpha = 0.30f * reflectionIntensity),
+                        Color(0xFFBAE6FD).copy(alpha = 0.10f * reflectionIntensity),
+                        Color.Transparent
+                    ),
+                    center = hotspot,
+                    radius = glowRad
+                ),
+                radius = glowRad,
+                center = hotspot
+            )
+
+            // 2. Faixa dupla de reflexo de vidro deslizando diagonalmente pela placa solar
+            val cx = pLeft.x + (pRight.x - pLeft.x) * sweepPhase
+            val cy = pLeft.y + (pRight.y - pLeft.y) * sweepPhase
+            val bandHalfW = 26f * scale
+            val perp = Offset(0.52f * bandHalfW, -0.85f * bandHalfW)
+
+            drawLine(
+                brush = Brush.linearGradient(
+                    colors = listOf(
+                        Color.Transparent,
+                        Color(0xFFFFFBEB).copy(alpha = 0.36f * reflectionIntensity),
+                        Color.White.copy(alpha = 0.54f * reflectionIntensity),
+                        Color(0xFFE0F2FE).copy(alpha = 0.28f * reflectionIntensity),
+                        Color.Transparent
+                    ),
+                    start = Offset(cx - perp.x * 1.8f, cy - perp.y * 1.8f),
+                    end = Offset(cx + perp.x * 1.8f, cy + perp.y * 1.8f)
+                ),
+                start = Offset(cx - 72f * scale, cy - 64f * scale),
+                end = Offset(cx + 72f * scale, cy + 64f * scale),
+                strokeWidth = 38f * scale
+            )
+
+            val cx2 = cx + 22f * scale
+            val cy2 = cy + 10f * scale
+            drawLine(
+                color = Color.White.copy(alpha = 0.32f * reflectionIntensity),
+                start = Offset(cx2 - 60f * scale, cy2 - 54f * scale),
+                end = Offset(cx2 + 60f * scale, cy2 + 54f * scale),
+                strokeWidth = 6.0f * scale
+            )
+
+            // 3. Reflexo solar concentrado ("glint" do sol forte no vidro) em média/alta geração
+            if (reflectionIntensity > 0.25f) {
+                val starStrength = ((reflectionIntensity - 0.25f) / 0.75f).coerceIn(0f, 1f)
+                val glintCenter = pt(314f, 317f)
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.92f * starStrength),
+                            Color(0xFFFFF3B0).copy(alpha = 0.46f * starStrength),
+                            Color.Transparent
+                        ),
+                        center = glintCenter,
+                        radius = 22f * scale * (0.72f + 0.48f * starStrength)
+                    ),
+                    radius = 22f * scale * (0.72f + 0.48f * starStrength),
+                    center = glintCenter
+                )
+                val rayLen1 = 26f * scale * starStrength
+                val rayLen2 = 17f * scale * starStrength
+                drawLine(
+                    color = Color.White.copy(alpha = 0.82f * starStrength),
+                    start = glintCenter - Offset(rayLen1 * 0.90f, -rayLen1 * 0.44f),
+                    end = glintCenter + Offset(rayLen1 * 0.90f, -rayLen1 * 0.44f),
+                    strokeWidth = 1.7f * scale,
+                    cap = StrokeCap.Round
+                )
+                drawLine(
+                    color = Color.White.copy(alpha = 0.76f * starStrength),
+                    start = glintCenter - Offset(rayLen2 * 0.90f, rayLen2 * 0.43f),
+                    end = glintCenter + Offset(rayLen2 * 0.90f, rayLen2 * 0.43f),
+                    strokeWidth = 1.5f * scale,
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+
+        drawLine(
+            color = Color(0xFFFFFBEB).copy(alpha = 0.62f * reflectionIntensity),
+            start = pLeft,
+            end = pTop,
+            strokeWidth = 1.6f * scale,
+            cap = StrokeCap.Round
+        )
+        drawLine(
+            color = Color(0xFFFFFBEB).copy(alpha = 0.70f * reflectionIntensity),
+            start = pTop,
+            end = pRight,
+            strokeWidth = 1.7f * scale,
+            cap = StrokeCap.Round
+        )
+    }
+
+    if (alertColor != null) {
+        clipPath(panelPath) {
+            drawRect(color = alertColor.copy(alpha = 0.24f + 0.20f * alertPulse))
+        }
+        drawPath(
+            path = panelPath,
+            color = alertColor.copy(alpha = 0.75f + 0.25f * alertPulse),
+            style = Stroke(width = 2.4f * scale, join = StrokeJoin.Round)
+        )
+    }
+}
+
+private fun DrawScope.drawMpptControllerOverlay(
+    pt: (Float, Float) -> Offset,
+    scale: Float,
+    online: Boolean,
+    isCharging: Boolean,
+    alertColor: Color?,
+    alertPulse: Float
+) {
+    val mpptFace = Path().apply {
+        val tl = pt(355f, 458f)
+        val tr = pt(386f, 442f)
+        val br = pt(386f, 466f)
+        val bl = pt(355f, 482f)
+        moveTo(tl.x, tl.y)
+        lineTo(tr.x, tr.y)
+        lineTo(br.x, br.y)
+        lineTo(bl.x, bl.y)
+        close()
+    }
+
+    val lcdPath = Path().apply {
+        val tl = pt(364f, 460f)
+        val tr = pt(377f, 453.5f)
+        val br = pt(377f, 460f)
+        val bl = pt(364f, 466.5f)
+        moveTo(tl.x, tl.y)
+        lineTo(tr.x, tr.y)
+        lineTo(br.x, br.y)
+        lineTo(bl.x, bl.y)
+        close()
+    }
+
+    if (alertColor != null) {
+        val center = pt(370f, 462f)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(alertColor.copy(alpha = 0.36f * alertPulse), Color.Transparent),
+                center = center,
+                radius = 28f * scale
+            ),
+            radius = 28f * scale,
+            center = center
+        )
+        drawPath(mpptFace, color = alertColor.copy(alpha = 0.26f + 0.18f * alertPulse))
+        drawPath(
+            mpptFace,
+            color = alertColor.copy(alpha = 0.80f + 0.20f * alertPulse),
+            style = Stroke(width = 2.0f * scale, join = StrokeJoin.Round)
+        )
+        drawPath(lcdPath, color = alertColor.copy(alpha = 0.90f))
+    } else if (online) {
+        val statusCol = if (isCharging) CableGlowCyan else SolaxTeal
+        drawPath(lcdPath, color = statusCol.copy(alpha = if (isCharging) 0.58f else 0.34f))
+    }
+}
+
+private fun DrawScope.drawIsometricBatteryLevelAndAlert(
+    pt: (Float, Float) -> Offset,
+    scale: Float,
+    online: Boolean,
+    socFraction: Float,
+    alertColor: Color?,
+    alertPulse: Float
+) {
+    // Silhueta visível exata da bateria 12V no cofre (recortada atrás do coletor do motor V6 à direita)
+    val silhouette = Path().apply {
+        val p0 = pt(79f, 449f)
+        val p1 = pt(110f, 431f)
+        val p2 = pt(133f, 446f)
+        val p3 = pt(133f, 458f)
+        val p4 = pt(113f, 468f)
+        val p5 = pt(113f, 480f)
+        val p6 = pt(99f, 488f)
+        val p7 = pt(79f, 474f)
+        moveTo(p0.x, p0.y)
+        lineTo(p1.x, p1.y)
+        lineTo(p2.x, p2.y)
+        lineTo(p3.x, p3.y)
+        lineTo(p4.x, p4.y)
+        lineTo(p5.x, p5.y)
+        lineTo(p6.x, p6.y)
+        lineTo(p7.x, p7.y)
+        close()
+    }
+
+    // Vértices da base (0%) e do topo (100%) da caixa isométrica da bateria
+    val bLeft = pt(79f, 474f)
+    val bFront = pt(99f, 488f)
+    val bRight = pt(133f, 469f)
+    val bBack = pt(110f, 455f)
+
+    val tLeft = pt(79f, 449f)
+    val tFront = pt(99f, 465f)
+    val tRight = pt(133f, 446f)
+    val tBack = pt(110f, 431f)
+
+    fun lerpPt(a: Offset, b: Offset, f: Float) = Offset(
+        x = a.x + (b.x - a.x) * f,
+        y = a.y + (b.y - a.y) * f
+    )
+
+    val mainFill = alertColor ?: SolaxTeal
+    val brightFill = if (alertColor != null) lerp(alertColor, Color.White, 0.34f) else CableGlowCyan
+    val deepFill = if (alertColor != null) lerp(alertColor, Color.Black, 0.20f) else Color(0xFF0E937B)
+
+    // Halo externo de atenção caso haja erro/aviso na bateria (ex.: sobrecarga / subtensão / temperatura)
+    if (alertColor != null) {
+        val batCenter = pt(104f, 460f)
+        drawCircle(
+            brush = Brush.radialGradient(
+                colors = listOf(alertColor.copy(alpha = 0.38f * alertPulse), Color.Transparent),
+                center = batCenter,
+                radius = 42f * scale
+            ),
+            radius = 42f * scale,
+            center = batCenter
+        )
+    }
+
+    val effectiveFill = when {
+        !online -> 0f
+        alertColor != null && socFraction < 0.14f -> 0.14f // Garante visibilidade de erro mesmo em 0% LVD
+        else -> socFraction.coerceIn(0f, 1f)
+    }
+
+    if (effectiveFill > 0.008f) {
+        val lCur = lerpPt(bLeft, tLeft, effectiveFill)
+        val fCur = lerpPt(bFront, tFront, effectiveFill)
+        val rCur = lerpPt(bRight, tRight, effectiveFill)
+        val bkCur = lerpPt(bBack, tBack, effectiveFill)
+
+        clipPath(silhouette) {
+            // Face lateral esquerda 3D preenchida até o nível SOC%
+            val leftWall = Path().apply {
+                moveTo(bLeft.x, bLeft.y)
+                lineTo(bFront.x, bFront.y)
+                lineTo(fCur.x, fCur.y)
+                lineTo(lCur.x, lCur.y)
+                close()
+            }
+            drawPath(
+                path = leftWall,
+                brush = Brush.verticalGradient(
+                    colors = listOf(mainFill.copy(alpha = 0.74f), deepFill.copy(alpha = 0.80f)),
+                    startY = lCur.y,
+                    endY = bFront.y
+                )
+            )
+
+            // Face lateral direita 3D preenchida até o nível SOC%
+            val rightWall = Path().apply {
+                moveTo(bFront.x, bFront.y)
+                lineTo(bRight.x, bRight.y)
+                lineTo(rCur.x, rCur.y)
+                lineTo(fCur.x, fCur.y)
+                close()
+            }
+            drawPath(
+                path = rightWall,
+                brush = Brush.verticalGradient(
+                    colors = listOf(brightFill.copy(alpha = 0.72f), mainFill.copy(alpha = 0.76f)),
+                    startY = rCur.y,
+                    endY = bFront.y
+                )
+            )
+
+            // Superfície interna horizontal 3D do nível da carga subindo dentro do casco translúcido
+            val topLevelPlane = Path().apply {
+                moveTo(lCur.x, lCur.y)
+                lineTo(bkCur.x, bkCur.y)
+                lineTo(rCur.x, rCur.y)
+                lineTo(fCur.x, fCur.y)
+                close()
+            }
+            drawPath(
+                path = topLevelPlane,
+                color = brightFill.copy(alpha = 0.50f + 0.24f * effectiveFill)
+            )
+
+            // Linha luminosa de menisco demarcando exatamente a altura atual da carga
+            val meniscus = Path().apply {
+                moveTo(lCur.x, lCur.y)
+                lineTo(fCur.x, fCur.y)
+                lineTo(rCur.x, rCur.y)
+            }
+            drawPath(
+                path = meniscus,
+                color = Color.White.copy(alpha = 0.82f),
+                style = Stroke(width = 1.4f * scale, cap = StrokeCap.Round, join = StrokeJoin.Round)
+            )
+        }
+    }
+
+    // Contorno superior sutil do casco (ou contorno pulsante de atenção em caso de alerta!)
+    if (alertColor != null) {
+        drawPath(
+            path = silhouette,
+            color = alertColor.copy(alpha = 0.82f + 0.18f * alertPulse),
+            style = Stroke(width = 2.0f * scale, join = StrokeJoin.Round)
+        )
+    } else if (online) {
+        val topRim = Path().apply {
+            moveTo(tLeft.x, tLeft.y)
+            lineTo(tBack.x, tBack.y)
+            lineTo(tRight.x, tRight.y)
+            lineTo(tFront.x, tFront.y)
+            close()
+        }
+        drawPath(
+            path = topRim,
+            color = mainFill.copy(alpha = 0.34f + 0.26f * effectiveFill),
+            style = Stroke(width = 1.1f * scale, join = StrokeJoin.Round)
+        )
+    }
+}
+
+private fun DrawScope.drawReactiveCableChannel(
+    pt: (Float, Float) -> Offset,
+    scale: Float,
+    animator: CableChannelAnimator,
+    flow: CableFlowMetrics,
+    alertColor: Color?,
+    strokeScale: Float
+) {
+    val refPts = animator.path.points
+    if (refPts.size < 2) return
+
+    val screenPath = Path().apply {
+        val first = pt(refPts[0].x, refPts[0].y)
+        moveTo(first.x, first.y)
+        for (i in 1 until refPts.size) {
+            val p = pt(refPts[i].x, refPts[i].y)
+            lineTo(p.x, p.y)
+        }
+    }
+
+    if (flow.isTranslucent) {
+        // Sem corrente passando: cabos translúcidos porém nitidamente visíveis!
+        val idleTint = alertColor ?: CableBlue
+        drawPath(
+            path = screenPath,
+            color = Color.White.copy(alpha = 0.28f),
+            style = Stroke(width = 4.4f * scale * strokeScale, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+        drawPath(
+            path = screenPath,
+            color = idleTint.copy(alpha = if (alertColor != null) 0.56f else flow.conduitAlpha),
+            style = Stroke(width = 2.4f * scale * strokeScale, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+    } else {
+        // Com corrente passando: cabos energizados + onda de brilho + partículas com velocidade proporcional à carga!
+        val activeCore = alertColor ?: Color(0xFF1F93C8)
+        val activeGlow = if (alertColor != null) lerp(alertColor, Color.White, 0.25f) else CableGlowCyan
+
+        drawPath(
+            path = screenPath,
+            color = activeGlow.copy(alpha = 0.24f + 0.24f * flow.powerNorm),
+            style = Stroke(width = 7.8f * scale * strokeScale, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+        drawPath(
+            path = screenPath,
+            color = Color.White.copy(alpha = 0.55f),
+            style = Stroke(width = 4.2f * scale * strokeScale, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+        drawPath(
+            path = screenPath,
+            color = activeCore.copy(alpha = flow.conduitAlpha),
+            style = Stroke(width = 2.8f * scale * strokeScale, cap = StrokeCap.Round, join = StrokeJoin.Round)
+        )
+
+        // Onda luminosa deslizante (equivalente ao sheenX do SocBarAnimator no site)
+        val sheenCenterDist = animator.sheenPos * animator.path.totalLength
+        if (sheenCenterDist in 0f..animator.path.totalLength) {
+            val s0 = (sheenCenterDist - 22f).coerceAtLeast(0f)
+            val s1 = (sheenCenterDist + 22f).coerceAtMost(animator.path.totalLength)
+            if (s1 - s0 > 3f) {
+                val (pStart, _) = animator.path.sampleAtDistance(s0)
+                val (pEnd, _) = animator.path.sampleAtDistance(s1)
+                drawLine(
+                    color = Color.White.copy(alpha = 0.22f + 0.18f * flow.powerNorm),
+                    start = pt(pStart.x, pStart.y),
+                    end = pt(pEnd.x, pEnd.y),
+                    strokeWidth = 3.4f * scale * strokeScale,
+                    cap = StrokeCap.Round
+                )
+            }
+        }
+    }
+
+    // Desenho das partículas estilo SocBarAnimator (inclusive durante o fade-out suave ao parar a carga)
+    if (animator.particles.isNotEmpty()) {
+        val particleTint = if (alertColor != null) lerp(alertColor, Color.White, 0.55f) else Color(0xFFE6FFFA)
+        val haloTint = alertColor ?: CableGlowCyan
+        for (p in animator.particles) {
+            if (p.s < 0f || p.s > animator.path.totalLength || p.alpha <= 0.02f) continue
+            val (refPos, refNorm) = animator.path.sampleAtDistance(p.s)
+            val wobble = sin(p.phase) * p.wobbleAmpRef * strokeScale
+            val center = pt(refPos.x + refNorm.x * wobble, refPos.y + refNorm.y * wobble)
+            val glowR = (p.radiusRef * 2.35f * scale * strokeScale).coerceAtLeast(2.4f)
+            val a = p.alpha.coerceIn(0f, 1f)
+
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        Color.White.copy(alpha = a),
+                        particleTint.copy(alpha = a * 0.68f),
+                        haloTint.copy(alpha = a * 0.24f),
+                        Color.Transparent
+                    ),
+                    center = center,
+                    radius = glowR
+                ),
+                radius = glowR,
+                center = center
+            )
+        }
+    }
+}
+
+private fun DrawScope.drawStudioVolumetricClouds(
+    pt: (Float, Float) -> Offset,
+    scale: Float,
+    cloudFactor: Float,
+    driftPhase: Float
+) {
+    val driftPx = sin(driftPhase) * 11f
+    val driftPy = cos(driftPhase * 0.7f) * 2.5f
+
+    // Posicionadas no céu livre acima do teto e à direita/abaixo dos cartões flutuantes, sem sobrepor texto!
+    val formations = listOf(
+        Triple(Offset(262f + driftPx, 224f + driftPy), 1.06f, (cloudFactor / 0.60f).coerceIn(0f, 1f)),
+        Triple(Offset(202f - driftPx * 0.65f, 236f - driftPy * 0.4f), 0.84f, ((cloudFactor - 0.24f) / 0.54f).coerceIn(0f, 1f)),
+        Triple(Offset(486f + driftPx * 0.55f, 248f + driftPy * 0.5f), 0.88f, ((cloudFactor - 0.45f) / 0.46f).coerceIn(0f, 1f))
+    )
+
+    val darkness = (0.12f + 0.44f * cloudFactor).coerceIn(0.12f, 0.56f)
+    val cloudHighlight = Color(
+        red = 0.98f - darkness * 0.16f,
+        green = 0.99f - darkness * 0.15f,
+        blue = 1.00f - darkness * 0.12f
+    )
+    val cloudBody = Color(
+        red = 0.86f - darkness * 0.26f,
+        green = 0.89f - darkness * 0.25f,
+        blue = 0.94f - darkness * 0.20f
+    )
+    val cloudUnder = Color(
+        red = 0.71f - darkness * 0.26f,
+        green = 0.75f - darkness * 0.25f,
+        blue = 0.83f - darkness * 0.19f
+    )
+
+    // Nuvens atmosféricas volumétricas suaves (gradientes radiais difusos estilo foto de estúdio, sem borda dura!)
+    val lobes = listOf(
+        Triple(-0.95f, 0.16f, 0.82f),
+        Triple(-0.42f, -0.14f, 1.05f),
+        Triple(0.24f, -0.18f, 1.12f),
+        Triple(0.88f, 0.14f, 0.86f),
+        Triple(-0.08f, 0.20f, 0.96f),
+        Triple(0.45f, 0.20f, 0.90f)
+    )
+
+    for ((anchorRef, mul, vis) in formations) {
+        if (vis <= 0.02f) continue
+        val c = pt(anchorRef.x, anchorRef.y)
+        val r = 27f * scale * mul * (0.84f + 0.16f * vis)
+        val alpha = (vis * 0.82f).coerceIn(0f, 0.85f)
+
+        // Base sombreada difusa da nuvem
+        for ((ox, oy, rr) in lobes) {
+            val lobeCenter = Offset(c.x + ox * r, c.y + (oy + 0.22f) * r)
+            val rad = r * rr * 1.12f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        cloudUnder.copy(alpha = alpha * 0.44f),
+                        cloudUnder.copy(alpha = alpha * 0.20f),
+                        Color.Transparent
+                    ),
+                    center = lobeCenter,
+                    radius = rad
+                ),
+                radius = rad,
+                center = lobeCenter
+            )
+        }
+
+        // Corpo intermediário macio da nuvem
+        for ((ox, oy, rr) in lobes) {
+            val lobeCenter = Offset(c.x + ox * r, c.y + oy * r)
+            val rad = r * rr * 1.08f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        cloudBody.copy(alpha = alpha * 0.62f),
+                        cloudBody.copy(alpha = alpha * 0.32f),
+                        Color.Transparent
+                    ),
+                    center = lobeCenter,
+                    radius = rad
+                ),
+                radius = rad,
+                center = lobeCenter
+            )
+        }
+
+        // Topo iluminado suave dando volume 3D atmosférico
+        for ((ox, oy, rr) in lobes.take(4)) {
+            val topCenter = Offset(c.x + ox * r * 0.92f, c.y + (oy - 0.12f) * r)
+            val rad = r * rr * 0.88f
+            drawCircle(
+                brush = Brush.radialGradient(
+                    colors = listOf(
+                        cloudHighlight.copy(alpha = alpha * 0.56f),
+                        cloudHighlight.copy(alpha = alpha * 0.22f),
+                        Color.Transparent
+                    ),
+                    center = topCenter,
+                    radius = rad
+                ),
+                radius = rad,
+                center = topCenter
+            )
+        }
+    }
+}
+
+private fun DrawScope.drawCalloutPointerLines(
+    pt: (Float, Float) -> Offset,
+    scale: Float,
+    online: Boolean,
+    batteryAlertColor: Color?,
+    solarAlertColor: Color?
+) {
+    val batLineCol = when {
+        batteryAlertColor != null -> batteryAlertColor
+        online -> SolaxTeal
+        else -> OfflineBadgeText
+    }
+    val batStart = pt(105f, 336f)
+    val batEnd = pt(105f, 438f)
+    drawLine(
+        color = batLineCol.copy(alpha = 0.85f),
+        start = batStart,
+        end = batEnd,
+        strokeWidth = 1.6f * scale,
+        cap = StrokeCap.Round
+    )
+    drawCircle(color = Color.White, radius = 4.2f * scale, center = batEnd)
+    drawCircle(color = batLineCol, radius = 2.5f * scale, center = batEnd)
+
+    val solarLineCol = when {
+        solarAlertColor != null -> solarAlertColor
+        online -> CableBlue
+        else -> OfflineBadgeText
+    }
+    val solStart = pt(390f, 252f)
+    val solEnd = pt(351f, 303f)
+    drawLine(
+        color = solarLineCol.copy(alpha = 0.85f),
+        start = solStart,
+        end = solEnd,
+        strokeWidth = 1.6f * scale,
+        cap = StrokeCap.Round
+    )
+    drawCircle(color = Color.White, radius = 4.2f * scale, center = solEnd)
+    drawCircle(color = solarLineCol, radius = 2.5f * scale, center = solEnd)
 }
 
 @Composable
@@ -829,6 +1258,7 @@ fun SolarPanels3DHero(
     online: Boolean,
     pvPowerWatts: Float,
     installedSolarWatts: Float,
+    alertTone: AlertTone = AlertTone.NONE,
     modifier: Modifier = Modifier
 ) {
     val genRatio by animateFloatAsState(
@@ -843,6 +1273,7 @@ fun SolarPanels3DHero(
         animationSpec = infiniteRepeatable(tween(3400, easing = LinearEasing), RepeatMode.Restart),
         label = "shimmerSweep"
     )
+    val alertColor = alertTone.toAttentionColor()
 
     Canvas(modifier = modifier.fillMaxSize()) {
         val w = size.width
@@ -887,7 +1318,8 @@ fun SolarPanels3DHero(
             panelH = h * 0.53f,
             skewY = h * 0.02f,
             genRatio = genRatio * 0.85f,
-            shimmerPos = shimmer
+            shimmerPos = shimmer,
+            alertColor = alertColor
         )
 
         drawStandingSolarModule(
@@ -897,7 +1329,8 @@ fun SolarPanels3DHero(
             panelH = h * 0.58f,
             skewY = -h * 0.025f,
             genRatio = genRatio,
-            shimmerPos = shimmer
+            shimmerPos = shimmer,
+            alertColor = alertColor
         )
     }
 }
@@ -909,7 +1342,8 @@ private fun DrawScope.drawStandingSolarModule(
     panelH: Float,
     skewY: Float,
     genRatio: Float,
-    shimmerPos: Float
+    shimmerPos: Float,
+    alertColor: Color?
 ) {
     val right = left + panelW
     val topRightY = top + skewY
@@ -934,7 +1368,7 @@ private fun DrawScope.drawStandingSolarModule(
         close()
     }
     drawPath(frontFrame, Color(0xFFE2E8F0))
-    drawPath(frontFrame, Color(0xFF94A3B8), style = Stroke(width = 1.5f))
+    drawPath(frontFrame, alertColor ?: Color(0xFF94A3B8), style = Stroke(width = if (alertColor != null) 2.2f else 1.5f))
 
     val pad = panelW * 0.045f
     val l2 = left + pad
@@ -951,12 +1385,12 @@ private fun DrawScope.drawStandingSolarModule(
         lineTo(l2, blY)
         close()
     }
-    val cellBlueTop = Color(
+    val cellBlueTop = alertColor?.copy(alpha = 0.85f) ?: Color(
         red = 0.22f + 0.08f * genRatio,
         green = 0.36f + 0.14f * genRatio,
         blue = 0.62f + 0.18f * genRatio
     )
-    val cellBlueBot = Color(0.16f, 0.27f, 0.48f)
+    val cellBlueBot = if (alertColor != null) lerp(alertColor, Color.Black, 0.35f) else Color(0.16f, 0.27f, 0.48f)
 
     clipPath(cellsPath) {
         drawRect(
@@ -989,10 +1423,10 @@ private fun DrawScope.drawStandingSolarModule(
         if (genRatio > 0.05f) {
             val sx = l2 + (r2 - l2) * shimmerPos
             drawLine(
-                color = Color.White.copy(alpha = 0.24f * genRatio),
+                color = Color.White.copy(alpha = 0.30f * genRatio),
                 start = Offset(sx - panelW * 0.2f, tlY),
                 end = Offset(sx + panelW * 0.2f, brY),
-                strokeWidth = panelW * 0.22f
+                strokeWidth = panelW * 0.24f
             )
         }
     }
@@ -1003,6 +1437,7 @@ fun BatteryPack3DHero(
     online: Boolean,
     socPercent: Float,
     tempCelsius: Float,
+    alertTone: AlertTone = AlertTone.NONE,
     modifier: Modifier = Modifier
 ) {
     val animSoc by animateFloatAsState(
@@ -1015,6 +1450,8 @@ fun BatteryPack3DHero(
         animationSpec = tween(700),
         label = "batHeroTemp"
     )
+    val alertColor = alertTone.toAttentionColor()
+    val accentCol = alertColor ?: SolaxTeal
 
     Canvas(modifier = modifier.fillMaxSize()) {
         val w = size.width
@@ -1051,11 +1488,11 @@ fun BatteryPack3DHero(
             cornerRadius = CornerRadius(10f, 10f)
         )
         drawRoundRect(
-            color = Color(0xFFD5DFEC),
+            color = alertColor ?: Color(0xFFD5DFEC),
             topLeft = Offset(boxLeft, boxTop),
             size = Size(boxW, boxH),
             cornerRadius = CornerRadius(10f, 10f),
-            style = Stroke(width = 1.5f)
+            style = Stroke(width = if (alertColor != null) 2.2f else 1.5f)
         )
 
         val grooveY = boxTop + boxH * 0.085f
@@ -1065,9 +1502,9 @@ fun BatteryPack3DHero(
         val ledTop = grooveY + 14f
         val ledH = boxH * 0.76f
         drawRoundRect(Color(0xFFE2E8F0), Offset(ledLeft, ledTop), Size(4f, ledH), CornerRadius(2f, 2f))
-        if (online && animSoc > 0f) {
-            val fh = ledH * (animSoc / 100f)
-            drawRoundRect(SolaxTeal, Offset(ledLeft, ledTop + ledH - fh), Size(4f, fh), CornerRadius(2f, 2f))
+        if (online && (animSoc > 0f || alertColor != null)) {
+            val fh = ledH * (animSoc / 100f).coerceAtLeast(if (alertColor != null) 0.15f else 0f)
+            drawRoundRect(accentCol, Offset(ledLeft, ledTop + ledH - fh), Size(4f, fh), CornerRadius(2f, 2f))
         }
 
         val cx = boxLeft + boxW * 0.5f
@@ -1083,11 +1520,11 @@ fun BatteryPack3DHero(
             lineTo(cx + bw * 0.04f, cy - bh * 0.06f)
             close()
         }
-        drawPath(boltPath, color = NavyPrimary.copy(alpha = 0.85f))
+        drawPath(boltPath, color = (alertColor ?: NavyPrimary).copy(alpha = 0.85f))
         if (online && animSoc > 1f) {
             clipPath(boltPath) {
                 val fillTop = (cy + bh * 0.5f) - bh * (animSoc / 100f)
-                drawRect(SolaxTeal, Offset(cx - bw, fillTop), Size(bw * 2f, bh))
+                drawRect(accentCol, Offset(cx - bw, fillTop), Size(bw * 2f, bh))
             }
         }
 
@@ -1097,9 +1534,9 @@ fun BatteryPack3DHero(
         drawRoundRect(Color(0xFFE2E8F0), Offset(thX - 5f, thTop), Size(10f, thH), CornerRadius(5f, 5f))
         val tempNorm = ((animTemp - 10f) / 40f).coerceIn(0.12f, 1f)
         val tempColor = when {
-            animTemp >= 44f -> Color(0xFFEF4444)
-            animTemp >= 34f -> Color(0xFFF59E0B)
-            else -> SolaxTeal
+            animTemp >= 44f -> AlertErrorText
+            animTemp >= 34f -> AlertWarnText
+            else -> accentCol
         }
         val mercuryH = thH * tempNorm
         drawRoundRect(if (online) tempColor else Color(0xFF94A3B8), Offset(thX - 3.5f, thTop + thH - mercuryH), Size(7f, mercuryH), CornerRadius(3.5f, 3.5f))

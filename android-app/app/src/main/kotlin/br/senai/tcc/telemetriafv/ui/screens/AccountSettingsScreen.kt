@@ -56,6 +56,7 @@ import br.senai.tcc.telemetriafv.data.PtBrFormat
 import br.senai.tcc.telemetriafv.data.TelemetryRepository
 import br.senai.tcc.telemetriafv.data.VehicleSettings
 import br.senai.tcc.telemetriafv.ui.AppUiState
+import br.senai.tcc.telemetriafv.ui.SimulatedAlertPreset
 import br.senai.tcc.telemetriafv.ui.components.SolaxCard
 import br.senai.tcc.telemetriafv.ui.theme.CableBlue
 import br.senai.tcc.telemetriafv.ui.theme.DividerLight
@@ -74,7 +75,7 @@ fun AccountSettingsScreen(
     onSetCustomBackend: (String) -> Unit,
     onSetLocalBridge: (Boolean) -> Unit,
     onRefresh: () -> Unit,
-    onUpdateSimulator: (Boolean, Float, Float, Float) -> Unit,
+    onUpdateSimulator: (Boolean, Float, Float, Float, SimulatedAlertPreset) -> Unit,
     contentPadding: PaddingValues = PaddingValues(0.dp)
 ) {
     val saved = state.repo.settings
@@ -315,7 +316,7 @@ fun AccountSettingsScreen(
                 }
             }
 
-            // 4. Simulador Interativo 3D de Bancada (para apresentação à banca em local fechado)
+            // 4. Simulador Interativo de Bancada (para apresentação à banca em local fechado)
             SolaxCard {
                 Column(modifier = Modifier.padding(18.dp)) {
                     Row(
@@ -327,8 +328,8 @@ fun AccountSettingsScreen(
                             Icon(Icons.Outlined.Tune, contentDescription = null, tint = SolaxTeal, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(8.dp))
                             Column {
-                                Text("Simulador 3D de Bancada", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = NavyPrimary)
-                                Text("Demonstra nuvens cinzas e fluxo nos cabos em sala fechada", fontSize = 11.sp, color = TextMuted)
+                                Text("Simulador de Bancada", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = NavyPrimary)
+                                Text("Demonstra nuvens, reflexo solar, cabos, bateria e alertas", fontSize = 11.sp, color = TextMuted)
                             }
                         }
                         Switch(
@@ -338,7 +339,8 @@ fun AccountSettingsScreen(
                                     it,
                                     state.simulator.simulatedPvWatts,
                                     state.simulator.simulatedSocPercent,
-                                    state.simulator.simulatedTempC
+                                    state.simulator.simulatedTempC,
+                                    state.simulator.simulatedAlert
                                 )
                             },
                             colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = SolaxTeal)
@@ -350,7 +352,7 @@ fun AccountSettingsScreen(
                         Text("Potência Solar FV: ${PtBrFormat.intOrDash(state.simulator.simulatedPvWatts.toDouble())} W", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = NavyPrimary)
                         Slider(
                             value = state.simulator.simulatedPvWatts,
-                            onValueChange = { onUpdateSimulator(true, it, state.simulator.simulatedSocPercent, state.simulator.simulatedTempC) },
+                            onValueChange = { onUpdateSimulator(true, it, state.simulator.simulatedSocPercent, state.simulator.simulatedTempC, state.simulator.simulatedAlert) },
                             valueRange = 0f..200f,
                             colors = SliderDefaults.colors(thumbColor = SolaxTeal, activeTrackColor = SolaxTeal)
                         )
@@ -358,7 +360,7 @@ fun AccountSettingsScreen(
                         Text("Estado de Carga (SOC): ${PtBrFormat.intOrDash(state.simulator.simulatedSocPercent.toDouble())} %", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = NavyPrimary)
                         Slider(
                             value = state.simulator.simulatedSocPercent,
-                            onValueChange = { onUpdateSimulator(true, state.simulator.simulatedPvWatts, it, state.simulator.simulatedTempC) },
+                            onValueChange = { onUpdateSimulator(true, state.simulator.simulatedPvWatts, it, state.simulator.simulatedTempC, state.simulator.simulatedAlert) },
                             valueRange = 0f..100f,
                             colors = SliderDefaults.colors(thumbColor = SolaxTeal, activeTrackColor = SolaxTeal)
                         )
@@ -366,7 +368,7 @@ fun AccountSettingsScreen(
                         Text("Temperatura NTC: ${PtBrFormat.dec(state.simulator.simulatedTempC.toDouble(), 1)} °C", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = NavyPrimary)
                         Slider(
                             value = state.simulator.simulatedTempC,
-                            onValueChange = { onUpdateSimulator(true, state.simulator.simulatedPvWatts, state.simulator.simulatedSocPercent, it) },
+                            onValueChange = { onUpdateSimulator(true, state.simulator.simulatedPvWatts, state.simulator.simulatedSocPercent, it, state.simulator.simulatedAlert) },
                             valueRange = 5f..55f,
                             colors = SliderDefaults.colors(thumbColor = SolaxTeal, activeTrackColor = SolaxTeal)
                         )
@@ -376,3 +378,4 @@ fun AccountSettingsScreen(
         }
     }
 }
+

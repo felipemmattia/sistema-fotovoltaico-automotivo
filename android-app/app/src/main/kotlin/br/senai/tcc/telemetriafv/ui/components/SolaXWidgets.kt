@@ -96,12 +96,12 @@ fun StatusPillBadge(
     isSimulator: Boolean = false,
     onClick: (() -> Unit)? = null
 ) {
-    val topAlert = alerts.firstOrNull()
+    val topAlert = alerts.firstOrNull { it.severity == "error" } ?: alerts.firstOrNull()
     val (bg, fg, text) = when {
-        isSimulator -> Triple(Color(0xFFE0F2FE), Color(0xFF0369A1), "Simulação 3D")
         !online -> Triple(OfflineBadgeBg, OfflineBadgeText, "Offline")
         topAlert != null && topAlert.severity == "error" -> Triple(AlertErrorBg, AlertErrorText, topAlert.label)
         topAlert != null -> Triple(AlertWarnBg, AlertWarnText, topAlert.label)
+        isSimulator -> Triple(Color(0xFFE0F2FE), Color(0xFF0369A1), "Simulação")
         else -> Triple(CardWhite.copy(alpha = 0.92f), SolaxTeal, "Normal")
     }
 
@@ -123,7 +123,7 @@ fun StatusPillBadge(
 }
 
 /**
- * Cartão branco translúcido flutuante sobre a cena 3D (igual aos callouts "172 W Solar >" e "0 W Bateria > 99,0%" da Imagem 1).
+ * Cartão branco translúcido flutuante sobre a cena da Amarok (igual aos callouts "172 W Solar >" e "0 W Bateria > 99,0%").
  */
 @Composable
 fun FloatingSceneCallout(
@@ -131,27 +131,40 @@ fun FloatingSceneCallout(
     unitText: String,
     label: String,
     highlightPercent: String? = null,
+    highlightColor: Color = SolaxTeal,
+    attentionColor: Color? = null,
     showChevron: Boolean = false,
     onClick: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val brush = Brush.horizontalGradient(
         colors = listOf(
-            Color.White.copy(alpha = 0.93f),
-            Color.White.copy(alpha = 0.76f),
-            Color.White.copy(alpha = 0.18f)
+            Color.White.copy(alpha = 0.95f),
+            Color.White.copy(alpha = 0.82f),
+            Color.White.copy(alpha = 0.22f)
         )
     )
     Column(
         modifier = modifier
             .clip(RoundedCornerShape(10.dp))
             .background(brush)
+            .then(
+                if (attentionColor != null) {
+                    Modifier.border(1.2.dp, attentionColor.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                } else Modifier
+            )
             .then(if (onClick != null) Modifier.clickable { onClick() } else Modifier)
             .padding(start = 10.dp, end = 14.dp, top = 7.dp, bottom = 7.dp)
     ) {
         Text(
             text = buildAnnotatedString {
-                withStyle(SpanStyle(color = NavyPrimary, fontWeight = FontWeight.Bold, fontSize = 16.sp)) {
+                withStyle(
+                    SpanStyle(
+                        color = attentionColor ?: NavyPrimary,
+                        fontWeight = FontWeight.Bold,
+                        fontSize = 16.sp
+                    )
+                ) {
                     append(valueText)
                 }
                 if (unitText.isNotBlank()) {
@@ -164,15 +177,15 @@ fun FloatingSceneCallout(
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text(
                 text = label,
-                color = TextMuted,
+                color = attentionColor ?: TextMuted,
                 fontSize = 12.sp,
-                fontWeight = FontWeight.Normal
+                fontWeight = if (attentionColor != null) FontWeight.SemiBold else FontWeight.Normal
             )
             if (showChevron) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.KeyboardArrowRight,
                     contentDescription = label,
-                    tint = TextMuted,
+                    tint = attentionColor ?: TextMuted,
                     modifier = Modifier.size(15.dp)
                 )
             }
@@ -180,7 +193,7 @@ fun FloatingSceneCallout(
         if (!highlightPercent.isNullOrBlank()) {
             Text(
                 text = highlightPercent,
-                color = SolaxTeal,
+                color = attentionColor ?: highlightColor,
                 fontSize = 13.sp,
                 fontWeight = FontWeight.Bold
             )
@@ -189,13 +202,14 @@ fun FloatingSceneCallout(
 }
 
 /**
- * Medidor em arco circular 245° verde-turquesa SolaX (idêntico às Imagens 1 e 3).
+ * Medidor em arco circular 245° verde-turquesa SolaX (idêntico às Imagens 1 e 3, e reativo à cor de atenção).
  */
 @Composable
 fun SocCircularArcGauge(
     online: Boolean,
     socPercent: Double?,
     subLabelKwh: String? = null,
+    arcColor: Color = SolaxTeal,
     sizeDp: Dp = 112.dp
 ) {
     val targetSweep = if (online && socPercent != null && socPercent.isFinite()) {
@@ -216,7 +230,7 @@ fun SocCircularArcGauge(
                 )
                 if (animSweep > 0.5f) {
                     drawArc(
-                        color = SolaxTeal,
+                        color = arcColor,
                         startAngle = 147.5f,
                         sweepAngle = animSweep,
                         useCenter = false,
@@ -802,3 +816,4 @@ fun SolaxBottomNavigationBar(
         }
     }
 }
+

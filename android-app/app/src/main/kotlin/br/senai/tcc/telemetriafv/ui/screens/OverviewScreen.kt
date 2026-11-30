@@ -3,12 +3,14 @@ package br.senai.tcc.telemetriafv.ui.screens
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -22,8 +24,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.outlined.BarChart
-import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.BatteryChargingFull
+import androidx.compose.material.icons.outlined.Bolt
 import androidx.compose.material.icons.outlined.ElectricBolt
 import androidx.compose.material.icons.outlined.Explore
 import androidx.compose.material.icons.outlined.MoreHoriz
@@ -32,7 +34,6 @@ import androidx.compose.material.icons.outlined.SolarPower
 import androidx.compose.material.icons.outlined.Tune
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
@@ -60,13 +61,15 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import br.senai.tcc.telemetriafv.data.AlertTone
+import br.senai.tcc.telemetriafv.data.AmarokSceneLogic
 import br.senai.tcc.telemetriafv.data.EnergyAnalytics
 import br.senai.tcc.telemetriafv.data.HistoryPeriod
 import br.senai.tcc.telemetriafv.data.PtBrFormat
 import br.senai.tcc.telemetriafv.ui.AppUiState
+import br.senai.tcc.telemetriafv.ui.SimulatedAlertPreset
 import br.senai.tcc.telemetriafv.ui.components.AmarokSolar3DScene
 import br.senai.tcc.telemetriafv.ui.components.EnvironmentalBenefitsCard
-import br.senai.tcc.telemetriafv.ui.components.FloatingSceneCallout
 import br.senai.tcc.telemetriafv.ui.components.SocCircularArcGauge
 import br.senai.tcc.telemetriafv.ui.components.SolaxCard
 import br.senai.tcc.telemetriafv.ui.components.SolaxEnergyChart
@@ -76,7 +79,6 @@ import br.senai.tcc.telemetriafv.ui.theme.AlertErrorText
 import br.senai.tcc.telemetriafv.ui.theme.AlertWarnBg
 import br.senai.tcc.telemetriafv.ui.theme.AlertWarnText
 import br.senai.tcc.telemetriafv.ui.theme.CableBlue
-import br.senai.tcc.telemetriafv.ui.theme.CardWhite
 import br.senai.tcc.telemetriafv.ui.theme.DividerLight
 import br.senai.tcc.telemetriafv.ui.theme.NavyPrimary
 import br.senai.tcc.telemetriafv.ui.theme.PageBackground
@@ -96,7 +98,7 @@ fun OverviewScreen(
     onOpenDevicesTab: () -> Unit,
     onRefresh: () -> Unit,
     onSelectPeriod: (HistoryPeriod) -> Unit,
-    onUpdateSimulator: (Boolean, Float, Float, Float) -> Unit,
+    onUpdateSimulator: (Boolean, Float, Float, Float, SimulatedAlertPreset) -> Unit,
     contentPadding: PaddingValues = PaddingValues(0.dp)
 ) {
     val reading = state.activeReading
@@ -105,9 +107,18 @@ fun OverviewScreen(
     val scrollState = rememberScrollState()
     val scope = rememberCoroutineScope()
 
-    var heroSlide by remember { mutableIntStateOf(0) } // 0 = Amarok 3D (Img 1), 1 = Resumo Energético (Img 4)
-    var reset3DCameraCount by remember { mutableIntStateOf(0) }
+    var heroSlide by remember { mutableIntStateOf(0) } // 0 = Amarok em Corte, 1 = Resumo Energético
     var menuExpanded by remember { mutableStateOf(false) }
+
+    val alerts = reading?.controllerErrors.orEmpty()
+    val attention = remember(online, alerts) {
+        AmarokSceneLogic.mapComponentAttention(online, alerts)
+    }
+    val batteryAccentColor = when (attention.batteryTone) {
+        AlertTone.ERROR -> AlertErrorText
+        AlertTone.WARN -> AlertWarnText
+        AlertTone.NONE -> SolaxTeal
+    }
 
     val bgBrush = Brush.verticalGradient(
         colors = listOf(SkyGradientTop, SkyGradientMid, PageBackground, PageBackground),
@@ -123,7 +134,7 @@ fun OverviewScreen(
             .padding(bottom = contentPadding.calculateBottomPadding() + 20.dp)
     ) {
         // =====================================================================
-        // 1. CABEÇALHO SUPERIOR (Fiel à Imagem 1 e Imagem 4)
+        // 1. CABEÇALHO SUPERIOR (Fiel à imagem de referência da Amarok)
         // =====================================================================
         Column(
             modifier = Modifier
@@ -148,7 +159,6 @@ fun OverviewScreen(
 
                 Spacer(Modifier.width(8.dp))
 
-                // Botão redondo (...) no canto superior direito igual ao mockup
                 Box {
                     Box(
                         modifier = Modifier
@@ -181,8 +191,8 @@ fun OverviewScreen(
                         DropdownMenuItem(
                             text = {
                                 Text(
-                                    if (state.simulator.enabled) "Desativar Simulador 3D de Bancada"
-                                    else "Testar Reatividade 3D (Nuvens / Cabos)"
+                                    if (state.simulator.enabled) "Desativar Simulador de Bancada"
+                                    else "Testar Reatividade (Sol, Cabos, Bateria e Alertas)"
                                 )
                             },
                             leadingIcon = { Icon(Icons.Outlined.Tune, contentDescription = null) },
@@ -192,7 +202,8 @@ fun OverviewScreen(
                                     !state.simulator.enabled,
                                     state.simulator.simulatedPvWatts,
                                     state.simulator.simulatedSocPercent,
-                                    state.simulator.simulatedTempC
+                                    state.simulator.simulatedTempC,
+                                    state.simulator.simulatedAlert
                                 )
                             }
                         )
@@ -216,9 +227,9 @@ fun OverviewScreen(
             ) {
                 StatusPillBadge(
                     online = online,
-                    alerts = reading?.controllerErrors.orEmpty(),
+                    alerts = alerts,
                     isSimulator = state.simulator.enabled,
-                    onClick = if (!reading?.controllerErrors.isNullOrEmpty()) onOpenDevicesTab else null
+                    onClick = if (alerts.isNotEmpty()) onOpenDevicesTab else null
                 )
 
                 if (state.repo.meshNodes > 0) {
@@ -231,8 +242,7 @@ fun OverviewScreen(
                 }
             }
 
-            // Banner de alertas de hardware Epever (0x3200–0x3202) caso haja falha ativa
-            val alerts = reading?.controllerErrors.orEmpty()
+            // Banner de alertas de hardware Epever (0x3200–0x3202) caso haja falha/aviso ativo
             if (online && alerts.isNotEmpty()) {
                 Spacer(Modifier.height(8.dp))
                 alerts.take(2).forEach { al ->
@@ -265,7 +275,7 @@ fun OverviewScreen(
                 }
             }
 
-            // Faixa de temperatura NTC estilo "19,0~25,0°C" + botão redondo de câmera 3D à direita (Imagem 1)
+            // Faixa de temperatura NTC estilo "19,0~25,0°C" + botão circular direito
             if (heroSlide == 0) {
                 Spacer(Modifier.height(8.dp))
                 Row(
@@ -294,19 +304,18 @@ fun OverviewScreen(
                         }
                     )
 
-                    // Botão circular direito da Imagem 1 (reseta ângulo 3D da Amarok)
                     Box(
                         modifier = Modifier
                             .size(34.dp)
                             .clip(CircleShape)
                             .background(Color.White.copy(alpha = 0.55f))
                             .border(1.2.dp, Color(0xFFB6C6D8), CircleShape)
-                            .clickable { reset3DCameraCount++ },
+                            .clickable { onRefresh() },
                         contentAlignment = Alignment.Center
                     ) {
                         Icon(
                             imageVector = Icons.Outlined.Explore,
-                            contentDescription = "Centralizar modelo 3D da Amarok",
+                            contentDescription = "Sincronizar leitura da Amarok",
                             tint = Color(0xFF94A3B8),
                             modifier = Modifier.size(19.dp)
                         )
@@ -315,7 +324,7 @@ fun OverviewScreen(
             }
         }
 
-        // Painel opcional de Simulação 3D de Bancada (aparece apenas quando ativado no menu •••)
+        // Painel opcional de Simulação de Bancada (aparece apenas quando ativado no menu •••)
         if (state.simulator.enabled) {
             SolaxCard(
                 modifier = Modifier.padding(horizontal = 18.dp, vertical = 4.dp)
@@ -327,15 +336,34 @@ fun OverviewScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Teste Interativo 3D (Nuvens & Cabos)", fontWeight = FontWeight.Bold, fontSize = 13.sp, color = NavyPrimary)
-                            Text("Reduza a potência FV para ver as nuvens cinzas surgirem", fontSize = 11.sp, color = TextMuted)
+                            Text(
+                                "Simulador de Reatividade (Bancada)",
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 13.sp,
+                                color = NavyPrimary
+                            )
+                            Text(
+                                "0 W deixa cabos translúcidos e céu nublado; mais W acelera partículas e reflexo solar",
+                                fontSize = 11.sp,
+                                color = TextMuted
+                            )
                         }
                         Switch(
                             checked = state.simulator.enabled,
-                            onCheckedChange = { onUpdateSimulator(it, state.simulator.simulatedPvWatts, state.simulator.simulatedSocPercent, state.simulator.simulatedTempC) },
+                            onCheckedChange = {
+                                onUpdateSimulator(
+                                    it,
+                                    state.simulator.simulatedPvWatts,
+                                    state.simulator.simulatedSocPercent,
+                                    state.simulator.simulatedTempC,
+                                    state.simulator.simulatedAlert
+                                )
+                            },
                             colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = SolaxTeal)
                         )
                     }
+
+                    Spacer(Modifier.height(6.dp))
                     Text(
                         text = "Potência Solar FV: ${PtBrFormat.intOrDash(state.simulator.simulatedPvWatts.toDouble())} W / ${PtBrFormat.intOrDash(settings.installedSolarWatts)} Wp",
                         fontSize = 12.sp,
@@ -344,89 +372,116 @@ fun OverviewScreen(
                     )
                     Slider(
                         value = state.simulator.simulatedPvWatts,
-                        onValueChange = { onUpdateSimulator(true, it, state.simulator.simulatedSocPercent, state.simulator.simulatedTempC) },
+                        onValueChange = {
+                            onUpdateSimulator(
+                                true,
+                                it,
+                                state.simulator.simulatedSocPercent,
+                                state.simulator.simulatedTempC,
+                                state.simulator.simulatedAlert
+                            )
+                        },
                         valueRange = 0f..settings.installedSolarWatts.toFloat().coerceAtLeast(200f),
                         colors = SliderDefaults.colors(thumbColor = SolaxTeal, activeTrackColor = SolaxTeal)
                     )
+
+                    Text(
+                        text = "Carga da Bateria (SOC): ${PtBrFormat.intOrDash(state.simulator.simulatedSocPercent.toDouble())}%",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = batteryAccentColor
+                    )
+                    Slider(
+                        value = state.simulator.simulatedSocPercent,
+                        onValueChange = {
+                            onUpdateSimulator(
+                                true,
+                                state.simulator.simulatedPvWatts,
+                                it,
+                                state.simulator.simulatedTempC,
+                                state.simulator.simulatedAlert
+                            )
+                        },
+                        valueRange = 0f..100f,
+                        colors = SliderDefaults.colors(thumbColor = batteryAccentColor, activeTrackColor = batteryAccentColor)
+                    )
+
+                    Text(
+                        text = "Teste de Aviso / Falha nos Componentes:",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = TextMuted
+                    )
+                    Spacer(Modifier.height(6.dp))
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        SimulatedAlertPreset.entries.forEach { preset ->
+                            val selected = state.simulator.simulatedAlert == preset
+                            val chipBg = when {
+                                !selected -> Color(0xFFF1F5F9)
+                                preset == SimulatedAlertPreset.NONE -> SolaxTealSoft
+                                preset == SimulatedAlertPreset.BAT_UNDERVOLT -> AlertWarnBg
+                                else -> AlertErrorBg
+                            }
+                            val chipFg = when {
+                                !selected -> TextMuted
+                                preset == SimulatedAlertPreset.NONE -> SolaxTeal
+                                preset == SimulatedAlertPreset.BAT_UNDERVOLT -> AlertWarnText
+                                else -> AlertErrorText
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(chipBg)
+                                    .clickable {
+                                        onUpdateSimulator(
+                                            true,
+                                            state.simulator.simulatedPvWatts,
+                                            state.simulator.simulatedSocPercent,
+                                            state.simulator.simulatedTempC,
+                                            preset
+                                        )
+                                    }
+                                    .padding(horizontal = 10.dp, vertical = 6.dp)
+                            ) {
+                                Text(
+                                    text = preset.shortLabel,
+                                    fontSize = 11.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    color = chipFg
+                                )
+                            }
+                        }
+                    }
                 }
             }
         }
 
         // =====================================================================
-        // 2. HERO SUPERIOR COM CARROSSEL (Slide 0: AMAROK 3D | Slide 1: BALANÇO IMG 4)
+        // 2. HERO SUPERIOR COM CARROSSEL (Slide 0: AMAROK EM CORTE | Slide 1: BALANÇO)
         // =====================================================================
         if (heroSlide == 0) {
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(350.dp)
+                    .aspectRatio(571f / 490f)
             ) {
                 AmarokSolar3DScene(
                     online = online,
-                    pvPowerWatts = reading?.pvPower?.toFloat() ?: 0f,
+                    reading = reading,
                     installedSolarWatts = settings.installedSolarWatts.toFloat(),
-                    batterySocPercent = reading?.batterySoc?.toFloat() ?: 0f,
-                    resetTrigger = reset3DCameraCount,
+                    onOpenSolar = onOpenSolar,
+                    onOpenBattery = onOpenBattery,
+                    onOpenDevices = onOpenDevicesTab,
+                    showCallouts = true,
                     modifier = Modifier.fillMaxSize()
-                )
-
-                // Callout 1 (Superior Direito — "172 W Solar >" -> abre Tela Solar!)
-                FloatingSceneCallout(
-                    valueText = if (online && reading != null) PtBrFormat.intOrDash(reading.pvPower) else "—",
-                    unitText = if (online && reading != null) "W" else "",
-                    label = "Solar",
-                    showChevron = true,
-                    onClick = onOpenSolar,
-                    modifier = Modifier
-                        .align(Alignment.TopEnd)
-                        .padding(top = 18.dp, end = 22.dp)
-                )
-
-                // Callout 2 (Superior Esquerdo — Sistema 12V Amarok, equivalente a "Casa" do mockup)
-                FloatingSceneCallout(
-                    valueText = if (online && reading != null) PtBrFormat.dec(reading.batteryVoltage, 1) else "—",
-                    unitText = if (online && reading != null) "V" else "",
-                    label = "Amarok 12V",
-                    modifier = Modifier
-                        .align(Alignment.TopStart)
-                        .padding(top = 56.dp, start = 20.dp)
-                )
-
-                // Callout 3 (Centro-Direita — "Bateria > SOC%" -> abre Tela Bateria!)
-                FloatingSceneCallout(
-                    valueText = if (online && reading != null) PtBrFormat.intOrDash(reading.batteryPower) else "—",
-                    unitText = if (online && reading != null) "W" else "",
-                    label = "Bateria",
-                    highlightPercent = if (online && reading != null) "${PtBrFormat.dec(reading.batterySoc, 1)}%" else null,
-                    showChevron = true,
-                    onClick = onOpenBattery,
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .padding(top = 52.dp, end = 14.dp)
-                )
-
-                // Callout 4 (Inferior Direito — Estágio MPPT / Eficiência, equivalente a "Rede" do mockup)
-                val eff = EnergyAnalytics.mpptEfficiencyPercent(reading?.pvPower, reading?.batteryPower)
-                FloatingSceneCallout(
-                    valueText = when {
-                        !online || reading == null -> "—"
-                        eff != null -> PtBrFormat.dec(eff, 0)
-                        else -> PtBrFormat.dec(reading.pvVoltage, 1)
-                    },
-                    unitText = when {
-                        !online || reading == null -> ""
-                        eff != null -> "%"
-                        else -> "V"
-                    },
-                    label = reading?.chargingStage ?: "MPPT Epever",
-                    onClick = onOpenDevicesTab,
-                    modifier = Modifier
-                        .align(Alignment.BottomEnd)
-                        .padding(bottom = 12.dp, end = 22.dp)
                 )
             }
         } else {
-            // Slide 1: Resumo Energético Superior idêntico ao topo da Imagem 4
             EnergySummaryGridSection(
                 online = online,
                 reading = reading,
@@ -435,7 +490,7 @@ fun OverviewScreen(
             )
         }
 
-        // Indicador de página do carrossel ("▬ •") idêntico à Imagem 1
+        // Indicador de página do carrossel ("▬ •")
         Row(
             modifier = Modifier
                 .fillMaxWidth()
@@ -465,7 +520,7 @@ fun OverviewScreen(
         Spacer(Modifier.height(6.dp))
 
         // =====================================================================
-        // 3. SEÇÃO "ENERGIA DIÁRIA" + CARD DE BATERIA COM ARCO 245° (Imagem 1)
+        // 3. SEÇÃO "ENERGIA DIÁRIA" + CARD DE BATERIA COM ARCO 245°
         // =====================================================================
         Column(
             modifier = Modifier
@@ -498,7 +553,6 @@ fun OverviewScreen(
                 )
             }
 
-            // Card da Bateria com Arco Turquesa (Imagem 1 + ETA para 100% herdado do site!)
             val remKwh = EnergyAnalytics.remainingBatteryKwh(reading?.batterySoc, settings)
             val etaText = EnergyAnalytics.estimatedFullChargeText(reading, settings)
             SolaxCard(onClick = onOpenBattery) {
@@ -513,7 +567,11 @@ fun OverviewScreen(
                         Icon(
                             imageVector = Icons.Outlined.Bolt,
                             contentDescription = null,
-                            tint = if (online && (reading?.batteryPower ?: 0.0) > 1.0) SolaxTeal else Color(0xFFCBD5E1),
+                            tint = when {
+                                attention.batteryTone != AlertTone.NONE -> batteryAccentColor
+                                online && (reading?.batteryPower ?: 0.0) > 1.0 -> SolaxTeal
+                                else -> Color(0xFFCBD5E1)
+                            },
                             modifier = Modifier.size(24.dp)
                         )
                         Spacer(Modifier.height(10.dp))
@@ -521,7 +579,7 @@ fun OverviewScreen(
                             text = EnergyAnalytics.batteryStateTitle(reading),
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
-                            color = NavyPrimary
+                            color = if (attention.batteryTone != AlertTone.NONE) batteryAccentColor else NavyPrimary
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
@@ -533,7 +591,7 @@ fun OverviewScreen(
                         Text(
                             text = etaText,
                             fontSize = 12.sp,
-                            color = SolaxTeal,
+                            color = batteryAccentColor,
                             fontWeight = FontWeight.Medium
                         )
                     }
@@ -541,12 +599,12 @@ fun OverviewScreen(
                     SocCircularArcGauge(
                         online = online,
                         socPercent = reading?.batterySoc,
+                        arcColor = batteryAccentColor,
                         sizeDp = 114.dp
                     )
                 }
             }
 
-            // Se estiver no Slide 0 (Amarok 3D), exibe também a grade energética 2x2 rolando a tela
             if (heroSlide == 0) {
                 EnergySummaryGridSection(
                     online = online,
@@ -556,7 +614,7 @@ fun OverviewScreen(
             }
 
             // =====================================================================
-            // 4. CARD "GRÁFICO DE ENERGIA" (Imagem 4 — Multi-Série com 24h / 7d / 30d)
+            // 4. CARD "GRÁFICO DE ENERGIA" (Multi-Série com 24h / 7d / 30d)
             // =====================================================================
             SolaxCard {
                 Column(modifier = Modifier.padding(18.dp)) {
@@ -608,7 +666,7 @@ fun OverviewScreen(
             }
 
             // =====================================================================
-            // 5. CARD "BENEFÍCIOS AMBIENTAIS" (Imagem 5 — CO2, Árvores, Carvão)
+            // 5. CARD "BENEFÍCIOS AMBIENTAIS" (CO2, Árvores, Carvão)
             // =====================================================================
             EnvironmentalBenefitsCard(
                 energyTotalKwh = reading?.energyTotal ?: state.repo.latest?.energyTotal ?: 0.0
@@ -630,7 +688,6 @@ private fun EnergySummaryGridSection(
         modifier = modifier.fillMaxWidth(),
         verticalArrangement = Arrangement.spacedBy(12.dp)
     ) {
-        // Card superior dividido ao meio ("Gerada hoje" | "Pico FV hoje") igual à Imagem 4
         SolaxCard {
             Row(
                 modifier = Modifier
@@ -670,7 +727,6 @@ private fun EnergySummaryGridSection(
             }
         }
 
-        // Grade 2x2 de cartões brancos com ícones circulares pastel (Imagem 4 adaptada à Amarok)
         Row(
             modifier = Modifier.fillMaxWidth(),
             horizontalArrangement = Arrangement.spacedBy(12.dp)

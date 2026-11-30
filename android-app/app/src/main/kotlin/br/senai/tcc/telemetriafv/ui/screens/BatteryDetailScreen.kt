@@ -48,6 +48,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import br.senai.tcc.telemetriafv.data.AlertTone
+import br.senai.tcc.telemetriafv.data.AmarokSceneLogic
 import br.senai.tcc.telemetriafv.data.EnergyAnalytics
 import br.senai.tcc.telemetriafv.data.HistoryPeriod
 import br.senai.tcc.telemetriafv.data.PtBrFormat
@@ -56,6 +58,8 @@ import br.senai.tcc.telemetriafv.ui.components.BatteryPack3DHero
 import br.senai.tcc.telemetriafv.ui.components.SocCircularArcGauge
 import br.senai.tcc.telemetriafv.ui.components.SolaxCard
 import br.senai.tcc.telemetriafv.ui.components.SolaxEnergyChart
+import br.senai.tcc.telemetriafv.ui.theme.AlertErrorText
+import br.senai.tcc.telemetriafv.ui.theme.AlertWarnText
 import br.senai.tcc.telemetriafv.ui.theme.DividerLight
 import br.senai.tcc.telemetriafv.ui.theme.NavyPrimary
 import br.senai.tcc.telemetriafv.ui.theme.PageBackground
@@ -215,15 +219,28 @@ fun BatteryDetailScreen(
                     )
                 }
 
+                val attention = remember(online, reading?.controllerErrors) {
+                    AmarokSceneLogic.mapComponentAttention(online, reading?.controllerErrors.orEmpty())
+                }
                 BatteryPack3DHero(
                     online = online,
                     socPercent = reading?.batterySoc?.toFloat() ?: 0f,
                     tempCelsius = reading?.externalTemp?.toFloat() ?: 25f,
+                    alertTone = attention.batteryTone,
                     modifier = Modifier
                         .weight(0.95f)
                         .height(210.dp)
                 )
             }
+        }
+
+        val batteryAttentionTone = remember(online, reading?.controllerErrors) {
+            AmarokSceneLogic.mapComponentAttention(online, reading?.controllerErrors.orEmpty()).batteryTone
+        }
+        val batArcColor = when (batteryAttentionTone) {
+            AlertTone.ERROR -> AlertErrorText
+            AlertTone.WARN -> AlertWarnText
+            AlertTone.NONE -> SolaxTeal
         }
 
         Column(
@@ -246,7 +263,11 @@ fun BatteryDetailScreen(
                         Icon(
                             imageVector = Icons.Outlined.Bolt,
                             contentDescription = null,
-                            tint = if (online && (reading?.batteryPower ?: 0.0) > 1.0) SolaxTeal else Color(0xFFCBD5E1),
+                            tint = when {
+                                batteryAttentionTone != AlertTone.NONE -> batArcColor
+                                online && (reading?.batteryPower ?: 0.0) > 1.0 -> SolaxTeal
+                                else -> Color(0xFFCBD5E1)
+                            },
                             modifier = Modifier.size(26.dp)
                         )
                         Spacer(Modifier.height(10.dp))
@@ -254,7 +275,7 @@ fun BatteryDetailScreen(
                             text = EnergyAnalytics.batteryStateTitle(reading),
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
-                            color = NavyPrimary
+                            color = if (batteryAttentionTone != AlertTone.NONE) batArcColor else NavyPrimary
                         )
                         Spacer(Modifier.height(6.dp))
                         Text(
@@ -268,7 +289,7 @@ fun BatteryDetailScreen(
                         Text(
                             text = EnergyAnalytics.estimatedFullChargeText(reading, settings),
                             fontSize = 12.sp,
-                            color = SolaxTeal,
+                            color = batArcColor,
                             fontWeight = FontWeight.Medium
                         )
                     }
@@ -277,6 +298,7 @@ fun BatteryDetailScreen(
                         online = online,
                         socPercent = reading?.batterySoc,
                         subLabelKwh = if (online && remKwh != null) "${PtBrFormat.dec(remKwh, 2)}kWh" else "—",
+                        arcColor = batArcColor,
                         sizeDp = 114.dp
                     )
                 }

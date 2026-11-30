@@ -314,3 +314,4 @@ private fun DeviceKeyValRow(label: String, value: String) {
         Text(text = value, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = NavyPrimary)
     }
 }
+

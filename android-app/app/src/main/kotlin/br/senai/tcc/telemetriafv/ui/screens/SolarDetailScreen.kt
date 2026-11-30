@@ -53,6 +53,7 @@ import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import br.senai.tcc.telemetriafv.data.AmarokSceneLogic
 import br.senai.tcc.telemetriafv.data.PtBrFormat
 import br.senai.tcc.telemetriafv.data.VehicleSettings
 import br.senai.tcc.telemetriafv.ui.AppUiState
@@ -185,10 +186,14 @@ fun SolarDetailScreen(
                 .fillMaxWidth()
                 .height(250.dp)
         ) {
+            val attention = remember(online, reading?.controllerErrors) {
+                AmarokSceneLogic.mapComponentAttention(online, reading?.controllerErrors.orEmpty())
+            }
             SolarPanels3DHero(
                 online = online,
                 pvPowerWatts = reading?.pvPower?.toFloat() ?: 0f,
                 installedSolarWatts = settings.installedSolarWatts.toFloat(),
+                alertTone = attention.solarTone,
                 modifier = Modifier.fillMaxSize()
             )
             Text(
