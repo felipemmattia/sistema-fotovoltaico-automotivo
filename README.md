@@ -38,6 +38,9 @@ This project is a Capstone Thesis (*Trabalho de Conclusão de Curso — TCC*) de
 ### Project Structure
 
 ```text
+├── android-app/                      # Native Android app (Kotlin + Jetpack Compose + 3D Amarok)
+│   ├── app/src/main/kotlin/...       # Screens (Overview, Solar, Battery, Device, Intelligence, Account)
+│   └── README.md                     # Android build & architecture documentation
 ├── esphome/
 │   ├── epever_solar_esp32s3.yaml     # ESPHome firmware for Waveshare ESP32-S3-RS485-CAN
 │   └── secrets.yaml.example          # Template for Wi-Fi credentials and webhook URL
@@ -125,6 +128,8 @@ Este projeto integra o **Trabalho de Conclusão de Curso (TCC)** desenvolvido no
   - Ajusta dinamicamente o intervalo de envio do ESP32-S3 entre **1 s** (sinal Wi-Fi forte, `>= -55 dBm`), **2 s** (`-70` a `-55 dBm`), **5 s** (`< -70 dBm`) e **10 s** quando não há espectadores conectados ao site.
 - **Modo Repetidor Cooperativo em Rede Mesh P2P (`WebRTC DataChannel` + Service Worker Offline-First)**:
   - Cada pessoa com o site aberto atua automaticamente como um **nó repetidor P2P**. Usuários mais próximos do veículo retransmitem os pacotes de telemetria em tempo real (em até 3 saltos via WebRTC `RTCDataChannel`) para usuários mais afastados, enquanto o Service Worker mantém a interface e os modelos 3D em cache local para abertura instantânea mesmo sob sinal fraco. Quanto mais usuários conectados, maior o alcance e a resiliência para todos.
+- **Aplicativo Nativo para Android (`android-app/` — Kotlin + Jetpack Compose)**:
+  - Segue o padrão visual *clean* azul-gelo/turquesa de gestão energética, apresentando um **modelo 3D interativo e reativo da Volkswagen Amarok Cabine Dupla Prata** com placa solar no teto, capô em corte revelando a bateria `12 V / 80 Ah` e a controladora MPPT no cofre do motor, **pulsos de energia correndo pela fiação** proporcionalmente à potência gerada e **nuvens cinzas 3D surgindo gradativamente acima do veículo conforme a geração diminui**, além das telas **Solar**, **Bateria**, **Dispositivo**, **Inteligência**, **Conta** e cálculo de **Benefícios Ambientais** (`CO₂`, `Árvores`, `Carvão`).
 - **Modelos 3D PBR em WebGL e Interface Reativa**:
   - Modelos 3D físicos renderizados em tempo real via WebGL:
     1. **Placa Solar + Sol 3D**: O brilho e a coroa solar aumentam proporcionalmente à potência gerada.
