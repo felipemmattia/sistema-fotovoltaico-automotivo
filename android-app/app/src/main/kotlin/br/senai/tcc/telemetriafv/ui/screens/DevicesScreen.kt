@@ -30,34 +30,21 @@ import androidx.compose.material.icons.outlined.SolarPower
 import androidx.compose.material.icons.outlined.WarningAmber
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import br.senai.tcc.telemetriafv.data.PtBrFormat
 import br.senai.tcc.telemetriafv.ui.AppUiState
+import br.senai.tcc.telemetriafv.ui.components.AnimatedSpinIconButton
 import br.senai.tcc.telemetriafv.ui.components.SolaxCard
 import br.senai.tcc.telemetriafv.ui.components.StatusPillBadge
-import br.senai.tcc.telemetriafv.ui.theme.AlertErrorBg
-import br.senai.tcc.telemetriafv.ui.theme.AlertErrorText
-import br.senai.tcc.telemetriafv.ui.theme.AlertWarnBg
-import br.senai.tcc.telemetriafv.ui.theme.AlertWarnText
-import br.senai.tcc.telemetriafv.ui.theme.CableBlue
-import br.senai.tcc.telemetriafv.ui.theme.DividerLight
-import br.senai.tcc.telemetriafv.ui.theme.NavyPrimary
-import br.senai.tcc.telemetriafv.ui.theme.PageBackground
-import br.senai.tcc.telemetriafv.ui.theme.SkyGradientMid
-import br.senai.tcc.telemetriafv.ui.theme.SkyGradientTop
-import br.senai.tcc.telemetriafv.ui.theme.SolaxTeal
-import br.senai.tcc.telemetriafv.ui.theme.SolaxTealSoft
-import br.senai.tcc.telemetriafv.ui.theme.TextMuted
+import br.senai.tcc.telemetriafv.ui.theme.LocalSolaxPalette
 
 @Composable
 fun DevicesScreen(
@@ -67,6 +54,7 @@ fun DevicesScreen(
     onRefresh: () -> Unit,
     contentPadding: PaddingValues = PaddingValues(0.dp)
 ) {
+    val palette = LocalSolaxPalette.current
     val reading = state.activeReading
     val online = state.effectiveOnline
     val settings = state.repo.settings
@@ -76,7 +64,7 @@ fun DevicesScreen(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(SkyGradientTop, SkyGradientMid, PageBackground),
+                    colors = listOf(palette.skyGradientTop, palette.skyGradientMid, palette.pageBackground),
                     startY = 0f,
                     endY = 950f
                 )
@@ -93,7 +81,7 @@ fun DevicesScreen(
             verticalAlignment = Alignment.CenterVertically
         ) {
             Column {
-                Text("Dispositivos e Telemetria", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = NavyPrimary)
+                Text("Dispositivos e Telemetria", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
                 Spacer(Modifier.height(4.dp))
                 StatusPillBadge(
                     online = online,
@@ -101,9 +89,11 @@ fun DevicesScreen(
                     isSimulator = state.simulator.enabled
                 )
             }
-            IconButton(onClick = onRefresh) {
-                Icon(Icons.Outlined.Refresh, contentDescription = "Atualizar", tint = NavyPrimary)
-            }
+            AnimatedSpinIconButton(
+                icon = Icons.Outlined.Refresh,
+                contentDescription = "Atualizar",
+                onClick = onRefresh
+            )
         }
 
         Column(
@@ -112,7 +102,6 @@ fun DevicesScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Atalhos rápidos para os sub-módulos 3D Solar e Bateria
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.spacedBy(12.dp)
@@ -123,17 +112,17 @@ fun DevicesScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
-                            modifier = Modifier.size(38.dp).clip(CircleShape).background(Color(0xFFE6F2FE)),
+                            modifier = Modifier.size(38.dp).clip(CircleShape).background(palette.infoSoftBg),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Outlined.SolarPower, contentDescription = null, tint = Color(0xFF2B7DE9), modifier = Modifier.size(20.dp))
+                            Icon(Icons.Outlined.SolarPower, contentDescription = null, tint = palette.infoTint, modifier = Modifier.size(20.dp))
                         }
                         Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Painel FV", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = NavyPrimary)
-                            Text("${PtBrFormat.intOrDash(settings.installedSolarWatts)} Wp", fontSize = 12.sp, color = TextMuted)
+                            Text("Painel FV", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = palette.textPrimary)
+                            Text("${PtBrFormat.intOrDash(settings.installedSolarWatts)} Wp", fontSize = 12.sp, color = palette.textMuted)
                         }
-                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = TextMuted)
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = palette.textMuted)
                     }
                 }
 
@@ -143,40 +132,39 @@ fun DevicesScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
-                            modifier = Modifier.size(38.dp).clip(CircleShape).background(SolaxTealSoft),
+                            modifier = Modifier.size(38.dp).clip(CircleShape).background(palette.tealSoft),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Outlined.BatteryChargingFull, contentDescription = null, tint = SolaxTeal, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Outlined.BatteryChargingFull, contentDescription = null, tint = palette.teal, modifier = Modifier.size(20.dp))
                         }
                         Spacer(Modifier.width(10.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Bateria", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = NavyPrimary)
-                            Text("${settings.systemVoltage}V · ${settings.batteryCapacityAh.toInt()}Ah", fontSize = 12.sp, color = TextMuted)
+                            Text("Bateria", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = palette.textPrimary)
+                            Text("${settings.systemVoltage}V · ${settings.batteryCapacityAh.toInt()}Ah", fontSize = 12.sp, color = palette.textMuted)
                         }
-                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = TextMuted)
+                        Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = palette.textMuted)
                     }
                 }
             }
 
-            // 1. Controladora Solar MPPT Epever XTRA 2210N (Registradores Modbus RTU)
             SolaxCard {
                 Column(modifier = Modifier.padding(18.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
-                            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFFF1F5F9)),
+                            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(palette.cardSubtleFill),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Outlined.Memory, contentDescription = null, tint = NavyPrimary, modifier = Modifier.size(24.dp))
+                            Icon(Icons.Outlined.Memory, contentDescription = null, tint = palette.textPrimary, modifier = Modifier.size(24.dp))
                         }
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Epever XTRA 2210N MPPT", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = NavyPrimary)
-                            Text("RS485 Modbus RTU · 115200 8N1 · Slave 0x01", fontSize = 12.sp, color = TextMuted)
+                            Text("Epever XTRA 2210N MPPT", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                            Text("RS485 Modbus RTU · 115200 8N1 · Slave 0x01", fontSize = 12.sp, color = palette.textMuted)
                         }
                     }
 
                     Spacer(Modifier.height(14.dp))
-                    HorizontalDivider(color = DividerLight)
+                    HorizontalDivider(color = palette.divider)
                     Spacer(Modifier.height(10.dp))
 
                     DeviceKeyValRow("Tensão / Corrente FV (0x3100–01)", if (online && reading != null) "${PtBrFormat.dec(reading.pvVoltage, 2)} V · ${PtBrFormat.dec(reading.pvCurrent, 2)} A" else "—")
@@ -189,10 +177,9 @@ fun DevicesScreen(
                 }
             }
 
-            // 2. Diagnóstico de Falhas e Registradores de Status (0x3200, 0x3201, 0x3202)
             SolaxCard {
                 Column(modifier = Modifier.padding(18.dp)) {
-                    Text("Diagnóstico de Hardware (0x3200–0x3202)", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = NavyPrimary)
+                    Text("Diagnóstico de Hardware (0x3200–0x3202)", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
                     Spacer(Modifier.height(10.dp))
 
                     val hexBat = if (online && reading != null) "0x%04X".format(reading.batteryStatus and 0xFFFF) else "—"
@@ -206,19 +193,19 @@ fun DevicesScreen(
                     Spacer(Modifier.height(10.dp))
                     val errs = reading?.controllerErrors.orEmpty()
                     if (!online) {
-                        Text("Controladora sem telemetria ativa no momento.", fontSize = 13.sp, color = TextMuted)
+                        Text("Controladora sem telemetria ativa no momento.", fontSize = 13.sp, color = palette.textMuted)
                     } else if (errs.isEmpty()) {
                         Row(
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(SolaxTealSoft)
+                                .background(palette.tealSoft)
                                 .padding(12.dp),
                             verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = SolaxTeal, modifier = Modifier.size(18.dp))
+                            Icon(Icons.Outlined.CheckCircle, contentDescription = null, tint = palette.teal, modifier = Modifier.size(18.dp))
                             Spacer(Modifier.width(8.dp))
-                            Text("Nenhuma falha ou alarme ativo nos registradores.", fontSize = 13.sp, color = SolaxTeal, fontWeight = FontWeight.Medium)
+                            Text("Nenhuma falha ou alarme ativo nos registradores.", fontSize = 13.sp, color = palette.teal, fontWeight = FontWeight.Medium)
                         }
                     } else {
                         errs.forEach { al ->
@@ -228,38 +215,37 @@ fun DevicesScreen(
                                     .fillMaxWidth()
                                     .padding(vertical = 3.dp)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(if (isErr) AlertErrorBg else AlertWarnBg)
+                                    .background(if (isErr) palette.alertErrorBg else palette.alertWarnBg)
                                     .padding(12.dp),
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Outlined.WarningAmber, contentDescription = null, tint = if (isErr) AlertErrorText else AlertWarnText, modifier = Modifier.size(18.dp))
+                                Icon(Icons.Outlined.WarningAmber, contentDescription = null, tint = if (isErr) palette.alertErrorText else palette.alertWarnText, modifier = Modifier.size(18.dp))
                                 Spacer(Modifier.width(8.dp))
-                                Text("${al.label} (${al.register})", fontSize = 13.sp, color = if (isErr) AlertErrorText else AlertWarnText, fontWeight = FontWeight.SemiBold)
+                                Text("${al.label} (${al.register})", fontSize = 13.sp, color = if (isErr) palette.alertErrorText else palette.alertWarnText, fontWeight = FontWeight.SemiBold)
                             }
                         }
                     }
                 }
             }
 
-            // 3. Módulo IoT Waveshare ESP32-S3-RS485-CAN + Rede Mesh P2P
             SolaxCard {
                 Column(modifier = Modifier.padding(18.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Box(
-                            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(Color(0xFFE6F2FE)),
+                            modifier = Modifier.size(44.dp).clip(RoundedCornerShape(12.dp)).background(palette.infoSoftBg),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Outlined.Router, contentDescription = null, tint = CableBlue, modifier = Modifier.size(24.dp))
+                            Icon(Icons.Outlined.Router, contentDescription = null, tint = palette.cableBlue, modifier = Modifier.size(24.dp))
                         }
                         Spacer(Modifier.width(12.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Waveshare ESP32-S3-RS485-CAN", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = NavyPrimary)
-                            Text("ESPHome · OTA Nativo 3232 · Multi-Wi-Fi", fontSize = 12.sp, color = TextMuted)
+                            Text("Waveshare ESP32-S3-RS485-CAN", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                            Text("ESPHome · OTA Nativo 3232 · Multi-Wi-Fi", fontSize = 12.sp, color = palette.textMuted)
                         }
                     }
 
                     Spacer(Modifier.height(14.dp))
-                    HorizontalDivider(color = DividerLight)
+                    HorizontalDivider(color = palette.divider)
                     Spacer(Modifier.height(10.dp))
 
                     val rssiVal = reading?.wifiRssi
@@ -282,17 +268,17 @@ fun DevicesScreen(
                         modifier = Modifier
                             .fillMaxWidth()
                             .clip(RoundedCornerShape(10.dp))
-                            .background(Color(0xFFF1F6FB))
+                            .background(palette.cardElevatedFill)
                             .padding(12.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
-                        Icon(Icons.Outlined.Hub, contentDescription = null, tint = CableBlue, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Outlined.Hub, contentDescription = null, tint = palette.cableBlue, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
                         Text(
                             text = "Rede Cooperativa Mesh / Ponte Local: ${state.repo.meshNodes} nó(s) ativo(s)" +
                                 (state.repo.discoveredEspIp?.let { " · ESP32 local em $it" } ?: ""),
                             fontSize = 12.sp,
-                            color = NavyPrimary
+                            color = palette.textPrimary
                         )
                     }
                 }
@@ -303,6 +289,7 @@ fun DevicesScreen(
 
 @Composable
 private fun DeviceKeyValRow(label: String, value: String) {
+    val palette = LocalSolaxPalette.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
@@ -310,8 +297,7 @@ private fun DeviceKeyValRow(label: String, value: String) {
         horizontalArrangement = Arrangement.SpaceBetween,
         verticalAlignment = Alignment.CenterVertically
     ) {
-        Text(text = label, fontSize = 13.sp, color = TextMuted, modifier = Modifier.weight(1.1f))
-        Text(text = value, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = NavyPrimary)
+        Text(text = label, fontSize = 13.sp, color = palette.textMuted, modifier = Modifier.weight(1.1f))
+        Text(text = value, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.textPrimary)
     }
 }
-

@@ -1,6 +1,12 @@
 package br.senai.tcc.telemetriafv.data
 
+import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
+import android.content.pm.PackageManager
+import android.location.LocationManager
+import androidx.core.content.ContextCompat
+import br.senai.tcc.telemetriafv.ui.theme.ThemeMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -27,6 +33,7 @@ import java.net.InetSocketAddress
 import java.net.NetworkInterface
 import java.net.Socket
 import java.net.URLEncoder
+import java.util.Locale
 import java.util.concurrent.TimeUnit
 import kotlin.math.max
 import kotlin.math.min
@@ -47,11 +54,14 @@ data class RepositorySnapshot(
     val pendingSettingsSync: Boolean = false,
     val tempMinToday: Double? = null,
     val tempMaxToday: Double? = null,
+    val weather: LocalWeather = LocalWeather(),
+    val customWeatherCity: String = "",
+    val themeMode: ThemeMode = ThemeMode.LIGHT,
     val lastSyncError: String? = null
 )
 
-class TelemetryRepository(context: Context) {
-    private val prefs = context.getSharedPreferences("telemetria_fv_prefs", Context.MODE_PRIVATE)
+class TelemetryRepository(private val appContext: Context) {
+    private val prefs = appContext.getSharedPreferences("telemetria_fv_prefs", Context.MODE_PRIVATE)
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
     private val httpClient = OkHttpClient.Builder()
@@ -70,9 +80,9 @@ class TelemetryRepository(context: Context) {
     val state: StateFlow<RepositorySnapshot> = _state.asStateFlow()
 
     private var webSocket: WebSocket? = null
-    private var wsJob: Job? = null
     private var pollJob: Job? = null
     private var localBridgeJob: Job? = null
+    private var weatherJob: Job? = null
     private var lastServerPacketEpochMs: Long = 0L
 
     companion object {
@@ -110,11 +120,19 @@ class TelemetryRepository(context: Context) {
         val customUrl = prefs.getString("custom_backend_url", "") ?: ""
         val bridgeOn = prefs.getBoolean("local_bridge_enabled", true)
         val pendingSync = prefs.getBoolean("pending_settings_sync", false)
+        val themeMode = ThemeMode.fromKey(prefs.getString("theme_mode", ThemeMode.LIGHT.storageKey))
+        val customCity = prefs.getString("custom_weather_city", "") ?: ""
+        val cachedWeather = TelemetryJsonParser.parseCachedWeather(prefs.getString("cached_weather_json", null))
+            ?: LocalWeather()
+
         return RepositorySnapshot(
             customBackendUrl = customUrl,
             localBridgeEnabled = bridgeOn,
             settings = savedSettings,
-            pendingSettingsSync = pendingSync
+            pendingSettingsSync = pendingSync,
+            weather = cachedWeather,
+            customWeatherCity = customCity,
+            themeMode = themeMode
         )
     }
 
@@ -134,7 +152,6 @@ class TelemetryRepository(context: Context) {
                 if (_state.value.pendingSettingsSync) {
                     pushPendingSettings()
                 }
-                // Se o WebSocket cair ou a cada 15s, revalida túnel/dados por HTTP
                 if (!_state.value.wsConnected || tick % 3 == 0) {
                     if (!_state.value.wsConnected && tick % 3 == 0) {
                         resolveBackendOrigin()
@@ -142,6 +159,14 @@ class TelemetryRepository(context: Context) {
                     }
                     fetchLatestAndHistory(includeHistory = (tick % 6 == 0))
                 }
+            }
+        }
+
+        weatherJob = scope.launch {
+            fetchLocalWeather()
+            while (isActive) {
+                delay(10 * 60 * 1000L) // Atualiza o clima local a cada 10 minutos
+                fetchLocalWeather()
             }
         }
 
@@ -160,12 +185,31 @@ class TelemetryRepository(context: Context) {
 
     fun refreshNow() {
         scope.launch {
+            launch { fetchLocalWeather() }
             resolveBackendOrigin()
             connectWebSocket()
             if (_state.value.pendingSettingsSync) pushPendingSettings()
             fetchSettingsFromServer()
             fetchLatestAndHistory(includeHistory = true)
         }
+    }
+
+    fun refreshWeatherNow() {
+        scope.launch {
+            fetchLocalWeather()
+        }
+    }
+
+    fun setThemeMode(mode: ThemeMode) {
+        prefs.edit().putString("theme_mode", mode.storageKey).apply()
+        _state.update { it.copy(themeMode = mode) }
+    }
+
+    fun setCustomWeatherCity(city: String) {
+        val clean = city.trim()
+        prefs.edit().putString("custom_weather_city", clean).apply()
+        _state.update { it.copy(customWeatherCity = clean) }
+        scope.launch { fetchLocalWeather() }
     }
 
     fun selectPeriod(period: HistoryPeriod) {
@@ -200,6 +244,195 @@ class TelemetryRepository(context: Context) {
         scope.launch { pushPendingSettings() }
     }
 
+    private data class ResolvedCoordinates(
+        val lat: Double,
+        val lon: Double,
+        val city: String,
+        val region: String
+    )
+
+    @SuppressLint("MissingPermission")
+    private fun getLastCoarseDeviceCoordinates(): Pair<Double, Double>? {
+        val hasPerm = ContextCompat.checkSelfPermission(
+            appContext,
+            Manifest.permission.ACCESS_COARSE_LOCATION
+        ) == PackageManager.PERMISSION_GRANTED
+        if (!hasPerm) return null
+        return try {
+            val lm = appContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
+            val providers = listOf(
+                LocationManager.NETWORK_PROVIDER,
+                LocationManager.PASSIVE_PROVIDER,
+                LocationManager.GPS_PROVIDER
+            )
+            val best = providers
+                .mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }
+                .maxByOrNull { it.time }
+            if (best != null && best.latitude.isFinite() && best.longitude.isFinite()) {
+                best.latitude to best.longitude
+            } else null
+        } catch (_: Exception) {
+            null
+        }
+    }
+
+    private fun resolveCoordinatesForWeather(): ResolvedCoordinates {
+        val curWeather = _state.value.weather
+        val customCity = _state.value.customWeatherCity
+
+        // 1. Cidade definida manualmente pelo usuário via Geocoding Open-Meteo
+        if (customCity.isNotBlank()) {
+            try {
+                val enc = URLEncoder.encode(customCity, "UTF-8")
+                val url = "https://geocoding-api.open-meteo.com/v1/search?name=$enc&count=1&language=pt&format=json"
+                httpClient.newCall(Request.Builder().url(url).get().build()).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val root = JSONObject(resp.body?.string().orEmpty())
+                        val first = root.optJSONArray("results")?.optJSONObject(0)
+                        if (first != null) {
+                            val lat = first.optDouble("latitude", Double.NaN)
+                            val lon = first.optDouble("longitude", Double.NaN)
+                            val name = first.optString("name", customCity)
+                            val admin = first.optString("admin1", "")
+                            if (lat.isFinite() && lon.isFinite()) {
+                                return ResolvedCoordinates(lat, lon, name, abbreviateBrazilState(admin))
+                            }
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        // 2. Coordenada local do Android (se permissão já estiver concedida) + Reverse Geocode gratuito
+        val deviceLoc = getLastCoarseDeviceCoordinates()
+        if (deviceLoc != null) {
+            val (lat, lon) = deviceLoc
+            var city = curWeather.cityName.takeIf { it != "Clima local" }.orEmpty()
+            var region = curWeather.regionCode
+            try {
+                val revUrl = String.format(
+                    Locale.US,
+                    "https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=%.4f&longitude=%.4f&localityLanguage=pt",
+                    lat,
+                    lon
+                )
+                httpClient.newCall(Request.Builder().url(revUrl).get().build()).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val o = JSONObject(resp.body?.string().orEmpty())
+                        city = o.optString("city", "").ifBlank { o.optString("locality", city) }
+                        val subdiv = o.optString("principalSubdivisionCode", "")
+                            .substringAfter("-", "")
+                            .ifBlank { abbreviateBrazilState(o.optString("principalSubdivision", "")) }
+                        if (subdiv.isNotBlank()) region = subdiv
+                    }
+                }
+            } catch (_: Exception) {
+            }
+            return ResolvedCoordinates(lat, lon, city.ifBlank { "Local atual" }, region)
+        }
+
+        // 3. Geolocalização automática por IP via HTTPS (sem exigir permissão invasiva)
+        val geoUrls = listOf(
+            "https://ipwho.is/?lang=pt-BR",
+            "https://get.geojs.io/v1/ip/geo.json",
+            "https://ipapi.co/json/"
+        )
+        for (gUrl in geoUrls) {
+            try {
+                httpClient.newCall(Request.Builder().url(gUrl).get().build()).execute().use { resp ->
+                    if (resp.isSuccessful) {
+                        val o = JSONObject(resp.body?.string().orEmpty())
+                        val lat = o.optString("latitude", "").toDoubleOrNull()
+                            ?: o.optDouble("latitude", Double.NaN)
+                        val lon = o.optString("longitude", "").toDoubleOrNull()
+                            ?: o.optDouble("longitude", Double.NaN)
+                        val city = o.optString("city", "")
+                        val region = o.optString("region_code", "")
+                            .ifBlank { abbreviateBrazilState(o.optString("region", "")) }
+                        if (lat.isFinite() && lon.isFinite() && city.isNotBlank()) {
+                            return ResolvedCoordinates(lat, lon, city, region)
+                        }
+                    }
+                }
+            } catch (_: Exception) {
+            }
+        }
+
+        // 4. Fallback em cache anterior (ou São Paulo/SP no primeiro boot totalmente offline)
+        return ResolvedCoordinates(
+            lat = curWeather.latitude,
+            lon = curWeather.longitude,
+            city = curWeather.cityName.ifBlank { "Clima local" },
+            region = curWeather.regionCode
+        )
+    }
+
+    private suspend fun fetchLocalWeather() = withContext(Dispatchers.IO) {
+        try {
+            val coords = resolveCoordinatesForWeather()
+            val weatherUrl = String.format(
+                Locale.US,
+                "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,rain,showers,weather_code,cloud_cover,wind_speed_10m&timezone=auto",
+                coords.lat,
+                coords.lon
+            )
+            httpClient.newCall(Request.Builder().url(weatherUrl).get().build()).execute().use { resp ->
+                if (resp.isSuccessful) {
+                    val root = JSONObject(resp.body?.string().orEmpty())
+                    val parsed = TelemetryJsonParser.parseOpenMeteoWeather(
+                        root = root,
+                        cityName = coords.city,
+                        regionCode = coords.region,
+                        fallbackLat = coords.lat,
+                        fallbackLon = coords.lon
+                    )
+                    if (parsed != null) {
+                        prefs.edit().putString("cached_weather_json", TelemetryJsonParser.serializeWeather(parsed)).apply()
+                        _state.update { it.copy(weather = parsed) }
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            // Mantém último clima em cache se sem internet no momento
+        }
+    }
+
+    private fun abbreviateBrazilState(stateName: String): String {
+        val clean = stateName.trim()
+        if (clean.length <= 3) return clean.uppercase()
+        return when (clean.lowercase(Locale.ROOT)) {
+            "acre" -> "AC"
+            "alagoas" -> "AL"
+            "amapá", "amapa" -> "AP"
+            "amazonas" -> "AM"
+            "bahia" -> "BA"
+            "ceará", "ceara" -> "CE"
+            "distrito federal" -> "DF"
+            "espírito santo", "espirito santo" -> "ES"
+            "goiás", "goias" -> "GO"
+            "maranhão", "maranhao" -> "MA"
+            "mato grosso" -> "MT"
+            "mato grosso do sul" -> "MS"
+            "minas gerais" -> "MG"
+            "pará", "para" -> "PA"
+            "paraíba", "paraiba" -> "PB"
+            "paraná", "parana" -> "PR"
+            "pernambuco" -> "PE"
+            "piauí", "piaui" -> "PI"
+            "rio de janeiro" -> "RJ"
+            "rio grande do norte" -> "RN"
+            "rio grande do sul" -> "RS"
+            "rondônia", "rondonia" -> "RO"
+            "roraima" -> "RR"
+            "santa catarina" -> "SC"
+            "são paulo", "sao paulo", "state of são paulo" -> "SP"
+            "sergipe" -> "SE"
+            "tocantins" -> "TO"
+            else -> ""
+        }
+    }
+
     private suspend fun pushPendingSettings() = withContext(Dispatchers.IO) {
         val base = _state.value.activeBackendUrl
         if (base.isBlank()) return@withContext
@@ -223,7 +456,6 @@ class TelemetryRepository(context: Context) {
                 }
             }
         } catch (_: Exception) {
-            // Mantém pendingSettingsSync = true para sincronizar assim que reconectar
         }
     }
 
@@ -359,7 +591,6 @@ class TelemetryRepository(context: Context) {
             val req = Request.Builder().url("$base/api/telemetry/latest").get().build()
             httpClient.newCall(req).execute().use { resp ->
                 if (!resp.isSuccessful) {
-                    // Se o túnel renovou (502/530/404), resolve novamente
                     if (resp.code in listOf(404, 502, 503, 530)) {
                         resolveBackendOrigin()
                     }
@@ -385,7 +616,6 @@ class TelemetryRepository(context: Context) {
                         applyLiveReading(reading, meshNodes = meshNodes, secAgo = secSince, serverVehicleName = vehName)
                     }
                 } else {
-                    // Regra estrita: quando offline, não exibe leituras antigas como se fossem atuais
                     _state.update {
                         it.copy(
                             online = false,
@@ -441,7 +671,6 @@ class TelemetryRepository(context: Context) {
                 cur.settings.copy(vehicleName = serverVehicleName)
             } else cur.settings
 
-            // Adiciona ponto ao histórico em memória se for mais novo que 45s do último bucket
             val updatedHistory = if (cur.history.isEmpty() || (reading.timestampEpoch - cur.history.last().timestampEpoch) >= 45L) {
                 (cur.history + HistoryPoint(
                     timestampEpoch = reading.timestampEpoch,
@@ -480,12 +709,6 @@ class TelemetryRepository(context: Context) {
         }
     }
 
-    /**
-     * Ponte Uplink Automática Local:
-     * Se o smartphone estiver conectado no mesmo Wi-Fi/Hotspot do ESP32-S3 da Amarok
-     * e o servidor remoto estiver sem pacotes recentes, descobre o ESP32-S3 localmente
-     * na porta 80, exibe as leituras no app e retransmite para /api/telemetry/uplink!
-     */
     private suspend fun pollLocalEsp32Bridge() = withContext(Dispatchers.IO) {
         var ip = _state.value.discoveredEspIp
         if (ip == null) {
@@ -526,7 +749,6 @@ class TelemetryRepository(context: Context) {
                 if (reading != null) {
                     lastServerPacketEpochMs = System.currentTimeMillis()
                     applyLiveReading(reading, meshNodes = max(1, _state.value.meshNodes), secAgo = 0)
-                    // Retransmite em segundo plano para o servidor da sala de aula!
                     val base = _state.value.activeBackendUrl
                     if (base.isNotBlank()) {
                         try {
@@ -560,7 +782,6 @@ class TelemetryRepository(context: Context) {
                             if (parts.size == 4) {
                                 val prefix = "${parts[0]}.${parts[1]}.${parts[2]}"
                                 val selfOctet = parts[3].toIntOrNull() ?: -1
-                                // Testa primeiro IPs mais comuns (.199, .104, .100..120) antes do restante
                                 val priorityOctets = (listOf(199, 104, 100, 101, 102, 105, 50) + (1..254)).distinct()
                                 for (i in priorityOctets) {
                                     if (i == selfOctet) continue
@@ -595,4 +816,3 @@ class TelemetryRepository(context: Context) {
         }
     }
 }
-

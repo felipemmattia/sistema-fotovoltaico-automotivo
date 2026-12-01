@@ -6,10 +6,13 @@ import androidx.lifecycle.viewModelScope
 import br.senai.tcc.telemetriafv.data.ControllerAlert
 import br.senai.tcc.telemetriafv.data.HistoryPeriod
 import br.senai.tcc.telemetriafv.data.HistoryPoint
+import br.senai.tcc.telemetriafv.data.LocalWeather
 import br.senai.tcc.telemetriafv.data.RepositorySnapshot
 import br.senai.tcc.telemetriafv.data.TelemetryReading
 import br.senai.tcc.telemetriafv.data.TelemetryRepository
 import br.senai.tcc.telemetriafv.data.VehicleSettings
+import br.senai.tcc.telemetriafv.data.WeatherCondition
+import br.senai.tcc.telemetriafv.ui.theme.ThemeMode
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
@@ -37,12 +40,25 @@ enum class SimulatedAlertPreset(val shortLabel: String) {
     MPPT_FAULT("Falha MPPT")
 }
 
+enum class SimulatedWeatherPreset(val shortLabel: String) {
+    AUTO_LIVE("Clima Real"),
+    SUNNY("Ensolarado"),
+    PARTLY_CLOUDY("Parc. Nublado"),
+    OVERCAST("100% Nublado"),
+    FOG("Neblina"),
+    RAIN("Chovendo"),
+    HEAVY_RAIN("Chuva Forte"),
+    THUNDERSTORM("Trovejando"),
+    CLEAR_NIGHT("Noite Limpa")
+}
+
 data class BenchSimulatorState(
     val enabled: Boolean = false,
     val simulatedPvWatts: Float = 145f,
     val simulatedSocPercent: Float = 78f,
     val simulatedTempC: Float = 26.5f,
-    val simulatedAlert: SimulatedAlertPreset = SimulatedAlertPreset.NONE
+    val simulatedAlert: SimulatedAlertPreset = SimulatedAlertPreset.NONE,
+    val simulatedWeather: SimulatedWeatherPreset = SimulatedWeatherPreset.AUTO_LIVE
 )
 
 data class AppUiState(
@@ -51,12 +67,6 @@ data class AppUiState(
     val repo: RepositorySnapshot = RepositorySnapshot(),
     val simulator: BenchSimulatorState = BenchSimulatorState()
 ) {
-    /**
-     * Por padrão (simulator.enabled == false), retorna EXCLUSIVAMENTE a telemetria real ao vivo
-     * (ou null quando offline, sem dados falsos). O simulador só atua se ativado manualmente
-     * pelo usuário para demonstração de bancada da reatividade visual (nuvens, reflexo solar,
-     * partículas nos cabos, nível da bateria e alertas de falha).
-     */
     val activeReading: TelemetryReading?
         get() {
             if (!simulator.enabled) return if (repo.online) repo.latest else null
@@ -129,12 +139,134 @@ data class AppUiState(
             )
         }
 
+    /**
+     * Clima ativo exibido e aplicado ao ambiente da Amarok:
+     * Usa sempre o clima meteorológico real do local, a menos que o usuário selecione
+     * manualmente um preset climático no Simulador de Bancada.
+     */
+    val activeWeather: LocalWeather
+        get() {
+            val base = repo.weather
+            if (!simulator.enabled || simulator.simulatedWeather == SimulatedWeatherPreset.AUTO_LIVE) {
+                return base
+            }
+            val locCity = base.cityName.ifBlank { "Simulação Local" }
+            return when (simulator.simulatedWeather) {
+                SimulatedWeatherPreset.AUTO_LIVE -> base
+                SimulatedWeatherPreset.SUNNY -> base.copy(
+                    condition = WeatherCondition.CLEAR,
+                    wmoCode = 0,
+                    temperatureC = 28.0,
+                    cloudCoverPercent = 5,
+                    precipitationMm = 0.0,
+                    windSpeedKmh = 9.0,
+                    humidityPercent = 48,
+                    isDay = true,
+                    cityName = locCity,
+                    isLiveFetched = true
+                )
+                SimulatedWeatherPreset.PARTLY_CLOUDY -> base.copy(
+                    condition = WeatherCondition.PARTLY_CLOUDY,
+                    wmoCode = 2,
+                    temperatureC = 24.5,
+                    cloudCoverPercent = 58,
+                    precipitationMm = 0.0,
+                    windSpeedKmh = 14.0,
+                    humidityPercent = 64,
+                    isDay = true,
+                    cityName = locCity,
+                    isLiveFetched = true
+                )
+                SimulatedWeatherPreset.OVERCAST -> base.copy(
+                    condition = WeatherCondition.OVERCAST,
+                    wmoCode = 3,
+                    temperatureC = 21.0,
+                    cloudCoverPercent = 100,
+                    precipitationMm = 0.0,
+                    windSpeedKmh = 16.0,
+                    humidityPercent = 78,
+                    isDay = true,
+                    cityName = locCity,
+                    isLiveFetched = true
+                )
+                SimulatedWeatherPreset.FOG -> base.copy(
+                    condition = WeatherCondition.FOG,
+                    wmoCode = 45,
+                    temperatureC = 17.5,
+                    cloudCoverPercent = 92,
+                    precipitationMm = 0.0,
+                    windSpeedKmh = 6.0,
+                    humidityPercent = 96,
+                    isDay = true,
+                    cityName = locCity,
+                    isLiveFetched = true
+                )
+                SimulatedWeatherPreset.RAIN -> base.copy(
+                    condition = WeatherCondition.RAIN,
+                    wmoCode = 61,
+                    temperatureC = 19.5,
+                    cloudCoverPercent = 98,
+                    precipitationMm = 3.8,
+                    windSpeedKmh = 21.0,
+                    humidityPercent = 88,
+                    isDay = true,
+                    cityName = locCity,
+                    isLiveFetched = true
+                )
+                SimulatedWeatherPreset.HEAVY_RAIN -> base.copy(
+                    condition = WeatherCondition.HEAVY_RAIN,
+                    wmoCode = 65,
+                    temperatureC = 18.0,
+                    cloudCoverPercent = 100,
+                    precipitationMm = 11.4,
+                    windSpeedKmh = 34.0,
+                    humidityPercent = 94,
+                    isDay = true,
+                    cityName = locCity,
+                    isLiveFetched = true
+                )
+                SimulatedWeatherPreset.THUNDERSTORM -> base.copy(
+                    condition = WeatherCondition.THUNDERSTORM,
+                    wmoCode = 95,
+                    temperatureC = 18.5,
+                    cloudCoverPercent = 100,
+                    precipitationMm = 14.2,
+                    windSpeedKmh = 38.0,
+                    humidityPercent = 93,
+                    isDay = true,
+                    cityName = locCity,
+                    isLiveFetched = true
+                )
+                SimulatedWeatherPreset.CLEAR_NIGHT -> base.copy(
+                    condition = WeatherCondition.CLEAR,
+                    wmoCode = 0,
+                    temperatureC = 16.5,
+                    cloudCoverPercent = 8,
+                    precipitationMm = 0.0,
+                    windSpeedKmh = 7.0,
+                    humidityPercent = 70,
+                    isDay = false,
+                    cityName = locCity,
+                    isLiveFetched = true
+                )
+            }
+        }
+
     val effectiveOnline: Boolean
         get() = if (simulator.enabled) true else repo.online
 
     val effectiveHistory: List<HistoryPoint>
         get() = repo.history
 }
+
+data class SimulatorUpdate(
+    val enabled: Boolean,
+    val pvWatts: Float,
+    val socPercent: Float,
+    val tempC: Float,
+    val alertPreset: SimulatedAlertPreset,
+    val weatherPreset: SimulatedWeatherPreset = SimulatedWeatherPreset.AUTO_LIVE
+)
 
 class TelemetryViewModel(app: Application) : AndroidViewModel(app) {
     private val repository = TelemetryRepository(app.applicationContext)
@@ -192,6 +324,12 @@ class TelemetryViewModel(app: Application) : AndroidViewModel(app) {
 
     fun refreshNow() = repository.refreshNow()
 
+    fun refreshWeatherNow() = repository.refreshWeatherNow()
+
+    fun setThemeMode(mode: ThemeMode) = repository.setThemeMode(mode)
+
+    fun setCustomWeatherCity(city: String) = repository.setCustomWeatherCity(city)
+
     fun selectPeriod(period: HistoryPeriod) = repository.selectPeriod(period)
 
     fun saveVehicleSettings(settings: VehicleSettings) = repository.saveVehicleSettings(settings)
@@ -200,19 +338,14 @@ class TelemetryViewModel(app: Application) : AndroidViewModel(app) {
 
     fun setLocalBridgeEnabled(enabled: Boolean) = repository.setLocalBridgeEnabled(enabled)
 
-    fun updateSimulator(
-        enabled: Boolean = simulator.value.enabled,
-        pvWatts: Float = simulator.value.simulatedPvWatts,
-        socPercent: Float = simulator.value.simulatedSocPercent,
-        tempC: Float = simulator.value.simulatedTempC,
-        alertPreset: SimulatedAlertPreset = simulator.value.simulatedAlert
-    ) {
+    fun applySimulatorUpdate(update: SimulatorUpdate) {
         simulator.value = BenchSimulatorState(
-            enabled = enabled,
-            simulatedPvWatts = pvWatts.coerceIn(0f, 10_000f),
-            simulatedSocPercent = socPercent.coerceIn(0f, 100f),
-            simulatedTempC = tempC.coerceIn(-5f, 65f),
-            simulatedAlert = alertPreset
+            enabled = update.enabled,
+            simulatedPvWatts = update.pvWatts.coerceIn(0f, 10_000f),
+            simulatedSocPercent = update.socPercent.coerceIn(0f, 100f),
+            simulatedTempC = update.tempC.coerceIn(-5f, 65f),
+            simulatedAlert = update.alertPreset,
+            simulatedWeather = update.weatherPreset
         )
     }
 }

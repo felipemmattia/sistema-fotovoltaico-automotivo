@@ -40,12 +40,21 @@ data class ComponentAttentionMap(
 )
 
 /**
- * Estado reativo consolidado da cena isométrica da Amarok (nuvens, reflexo solar,
- * nível 3D da bateria, fluxo de partículas nos cabos e cores de atenção por falha).
+ * Estado reativo consolidado da cena isométrica da Amarok (nuvens e tom de escuridão conforme
+ * cobertura/clima, precipitação, trovoada, neblina, período noturno, reflexo solar, nível 3D
+ * da bateria, fluxo de partículas nos cabos duplos e cores de atenção por falha).
  */
 data class AmarokSceneReactiveMetrics(
     val genRatio: Float,
     val cloudFactor: Float,
+    val cloudDarkness: Float,
+    val rainIntensity: Float,
+    val wetSurfaceIntensity: Float,
+    val isThunderstorm: Boolean,
+    val isFoggy: Boolean,
+    val isSnowy: Boolean,
+    val isNight: Boolean,
+    val windFactor: Float,
     val solarReflectionIntensity: Float,
     val batteryFillFraction: Float,
     val pvCableFlow: CableFlowMetrics,
@@ -181,13 +190,46 @@ object AmarokSceneLogic {
         )
     }
 
+    private fun weatherMinCloudFactor(weather: LocalWeather): Float {
+        val rawCloud = (weather.cloudCoverPercent.coerceIn(0, 100) / 100f)
+        return when (weather.condition) {
+            // Céu limpo (< 20% nuvens): sem nuvens residuais sobre o sol!
+            WeatherCondition.CLEAR -> if (weather.cloudCoverPercent < 20) 0f else rawCloud.coerceAtMost(0.22f)
+            WeatherCondition.MOSTLY_CLEAR -> max(0.28f, rawCloud)
+            WeatherCondition.PARTLY_CLOUDY -> max(0.56f, rawCloud)
+            WeatherCondition.FOG -> max(0.84f, rawCloud)
+            WeatherCondition.DRIZZLE -> max(0.90f, rawCloud)
+            WeatherCondition.SNOW -> max(0.92f, rawCloud)
+            WeatherCondition.OVERCAST -> max(0.96f, rawCloud)
+            WeatherCondition.RAIN -> max(0.96f, rawCloud)
+            WeatherCondition.HEAVY_RAIN, WeatherCondition.THUNDERSTORM -> 1.0f
+        }.coerceIn(0f, 1f)
+    }
+
+    private fun weatherDarknessFloor(weather: LocalWeather?): Float {
+        if (weather == null) return 0f
+        return when (weather.condition) {
+            WeatherCondition.CLEAR -> 0.0f
+            WeatherCondition.MOSTLY_CLEAR -> 0.22f
+            WeatherCondition.PARTLY_CLOUDY -> 0.46f
+            WeatherCondition.FOG -> 0.60f
+            WeatherCondition.SNOW -> 0.68f
+            WeatherCondition.OVERCAST -> 0.78f
+            WeatherCondition.DRIZZLE -> 0.82f
+            WeatherCondition.RAIN -> 0.88f
+            WeatherCondition.HEAVY_RAIN -> 0.95f
+            WeatherCondition.THUNDERSTORM -> 1.00f
+        }
+    }
+
     /**
-     * Calcula todas as métricas reativas da cena da Amarok a partir da leitura atual.
+     * Calcula todas as métricas reativas da cena da Amarok a partir da leitura atual e do clima local.
      */
     fun computeSceneMetrics(
         online: Boolean,
         reading: TelemetryReading?,
-        installedSolarWatts: Double
+        installedSolarWatts: Double,
+        weather: LocalWeather? = null
     ): AmarokSceneReactiveMetrics {
         val safeNominalWp = if (installedSolarWatts.isFinite()) max(50.0, installedSolarWatts) else 200.0
         val pvPower = if (online && reading != null && reading.pvPower.isFinite()) max(0.0, reading.pvPower) else 0.0
@@ -201,19 +243,61 @@ object AmarokSceneLogic {
 
         val genRatio = if (!online) 0f else (pvPower / safeNominalWp).coerceIn(0.0, 1.0).toFloat()
 
-        // Acima de 75% de geração: céu limpo (cloudFactor = 0). Abaixo de 75%: nuvens crescem até 100% em 0 W.
-        val cloudFactor = if (!online) {
+        // Nuvens reativas tanto à geração do veículo (local coberto/sombra) quanto ao clima local real
+        val telemetryCloudFactor = if (!online) {
             0.88f
         } else {
             ((0.75f - genRatio) / 0.75f).coerceIn(0f, 1f)
         }
 
-        // Reflexo solar na placa cresce suavemente com a potência instantânea (0 em 0 W -> 1.0 em potência nominal)
-        val solarReflection = if (!online || genRatio <= 0.01f) {
+        val cloudFactor = when {
+            weather == null -> telemetryCloudFactor
+            online -> max(telemetryCloudFactor, weatherMinCloudFactor(weather))
+            weather.isLiveFetched -> weatherMinCloudFactor(weather)
+            else -> telemetryCloudFactor
+        }.coerceIn(0f, 1f)
+
+        // Escurecimento acentuado das nuvens quando em local 100% coberto (0 W) ou clima nublado/chuvoso/tempestade
+        val coverageDarkness = (cloudFactor * 0.75f).coerceIn(0f, 0.75f)
+        val cloudDarkness = if (cloudFactor <= 0.02f) {
+            0f
+        } else {
+            max(coverageDarkness, weatherDarknessFloor(weather)).coerceIn(0.24f, 1f)
+        }
+
+        val rainIntensity = when (weather?.condition) {
+            WeatherCondition.DRIZZLE -> 0.34f
+            WeatherCondition.RAIN -> 0.68f
+            WeatherCondition.HEAVY_RAIN -> 0.96f
+            WeatherCondition.THUNDERSTORM -> 1.00f
+            else -> 0f
+        }
+
+        val isThunderstorm = weather?.condition == WeatherCondition.THUNDERSTORM
+        val isFoggy = weather?.condition == WeatherCondition.FOG
+        val isSnowy = weather?.condition == WeatherCondition.SNOW
+        val isNight = weather != null && !weather.isDay
+        val wetSurfaceIntensity = when {
+            rainIntensity > 0f -> (0.45f + 0.55f * rainIntensity).coerceIn(0f, 1f)
+            isSnowy -> 0.35f
+            else -> 0f
+        }
+        val windFactor = if (weather != null && weather.windSpeedKmh.isFinite()) {
+            (weather.windSpeedKmh / 45.0).coerceIn(0.08, 1.0).toFloat()
+        } else 0.18f
+
+        // Reflexo solar na placa cresce suavemente com a potência instantânea (atenuado sob chuva forte / noite)
+        val rawReflection = if (!online || genRatio <= 0.01f) {
             0f
         } else {
             (0.12f + 0.88f * genRatio.toDouble().pow(0.75).toFloat()).coerceIn(0f, 1f)
         }
+        val weatherAttenuation = when {
+            rainIntensity >= 0.65f -> 0.45f
+            isNight -> 0.35f
+            else -> 1.0f
+        }
+        val solarReflection = (rawReflection * weatherAttenuation).coerceIn(0f, 1f)
 
         val pvFlow = computeCableFlow(
             online = online,
@@ -239,6 +323,14 @@ object AmarokSceneLogic {
         return AmarokSceneReactiveMetrics(
             genRatio = genRatio,
             cloudFactor = cloudFactor,
+            cloudDarkness = cloudDarkness,
+            rainIntensity = rainIntensity,
+            wetSurfaceIntensity = wetSurfaceIntensity,
+            isThunderstorm = isThunderstorm,
+            isFoggy = isFoggy,
+            isSnowy = isSnowy,
+            isNight = isNight,
+            windFactor = windFactor,
             solarReflectionIntensity = solarReflection,
             batteryFillFraction = (soc / 100.0).toFloat().coerceIn(0f, 1f),
             pvCableFlow = pvFlow,

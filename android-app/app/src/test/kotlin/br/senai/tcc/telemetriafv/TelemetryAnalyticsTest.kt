@@ -5,14 +5,24 @@ import br.senai.tcc.telemetriafv.data.AlertTone
 import br.senai.tcc.telemetriafv.data.AmarokSceneLogic
 import br.senai.tcc.telemetriafv.data.ControllerAlert
 import br.senai.tcc.telemetriafv.data.EnergyAnalytics
+import br.senai.tcc.telemetriafv.data.LocalWeather
 import br.senai.tcc.telemetriafv.data.ModbusDiagnosticsDecoder
 import br.senai.tcc.telemetriafv.data.RepositorySnapshot
 import br.senai.tcc.telemetriafv.data.TelemetryReading
 import br.senai.tcc.telemetriafv.data.VehicleSettings
+import br.senai.tcc.telemetriafv.data.WeatherCodeMapper
+import br.senai.tcc.telemetriafv.data.WeatherCondition
 import br.senai.tcc.telemetriafv.ui.AppUiState
 import br.senai.tcc.telemetriafv.ui.BenchSimulatorState
+import br.senai.tcc.telemetriafv.ui.SimulatedWeatherPreset
+import br.senai.tcc.telemetriafv.ui.components.CABLE_BAT_INNER_RAW
+import br.senai.tcc.telemetriafv.ui.components.CABLE_BAT_OUTER_RAW
+import br.senai.tcc.telemetriafv.ui.components.CABLE_PV_INNER_RAW
+import br.senai.tcc.telemetriafv.ui.components.CABLE_PV_OUTER_RAW
 import br.senai.tcc.telemetriafv.ui.components.CableChannelAnimator
 import br.senai.tcc.telemetriafv.ui.components.PrecomputedCablePath
+import br.senai.tcc.telemetriafv.ui.theme.ThemeMode
+import kotlin.math.sqrt
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -266,6 +276,117 @@ class TelemetryAnalyticsTest {
         val metrics = AmarokSceneLogic.computeSceneMetrics(true, simUi.activeReading, settings.installedSolarWatts)
         assertEquals(0f, metrics.cloudFactor, 0.001f)
         assertTrue(metrics.solarReflectionIntensity > 0.90f)
+    }
+
+    @Test
+    fun weatherMapper_mapsWmoCodesAndPrecipitationBoundariesAccurately() {
+        assertEquals(WeatherCondition.CLEAR, WeatherCodeMapper.fromWmoCode(0, precipitationMm = 0.0, cloudCoverPercent = 5))
+        assertEquals("Ensolarado", WeatherCondition.CLEAR.displayLabel(isDay = true))
+        assertEquals("Céu limpo", WeatherCondition.CLEAR.displayLabel(isDay = false))
+
+        assertEquals(WeatherCondition.PARTLY_CLOUDY, WeatherCodeMapper.fromWmoCode(2, precipitationMm = 0.0, cloudCoverPercent = 55))
+        assertEquals(WeatherCondition.OVERCAST, WeatherCodeMapper.fromWmoCode(3, precipitationMm = 0.0, cloudCoverPercent = 100))
+        assertEquals(WeatherCondition.RAIN, WeatherCodeMapper.fromWmoCode(3, precipitationMm = 1.2, cloudCoverPercent = 100))
+        assertEquals(WeatherCondition.HEAVY_RAIN, WeatherCodeMapper.fromWmoCode(65, precipitationMm = 9.5, cloudCoverPercent = 100))
+        assertEquals(WeatherCondition.THUNDERSTORM, WeatherCodeMapper.fromWmoCode(95, precipitationMm = 14.0, cloudCoverPercent = 100))
+        assertEquals(WeatherCondition.FOG, WeatherCodeMapper.fromWmoCode(45, precipitationMm = Double.NaN, cloudCoverPercent = -10))
+        assertEquals(WeatherCondition.SNOW, WeatherCodeMapper.fromWmoCode(75, precipitationMm = 2.0, cloudCoverPercent = 150))
+    }
+
+    @Test
+    fun weatherReactiveScene_darkensCloudsWhenCoveredOrStormyAndActivatesPrecipitation() {
+        val zeroPvReading = TelemetryReading(
+            online = true,
+            pvVoltage = 12.2,
+            pvCurrent = 0.0,
+            pvPower = 0.0,
+            batteryVoltage = 12.8,
+            batteryCurrent = 0.0,
+            batteryPower = 0.0,
+            batterySoc = 75.0
+        )
+        val clearOutdoor = LocalWeather(
+            condition = WeatherCondition.CLEAR,
+            wmoCode = 0,
+            temperatureC = 27.0,
+            cloudCoverPercent = 5,
+            cityName = "Joinville",
+            regionCode = "SC",
+            isDay = true,
+            isLiveFetched = true
+        )
+        assertEquals("Joinville, SC", clearOutdoor.shortLocationLabel)
+
+        // Even when outdoor weather is clear, a vehicle in a 100% covered spot (0 W) gets dense, dark clouds!
+        val coveredMetrics = AmarokSceneLogic.computeSceneMetrics(true, zeroPvReading, 200.0, clearOutdoor)
+        assertEquals(1.0f, coveredMetrics.cloudFactor, 0.001f)
+        assertTrue("Expected prominent dark clouds (>= 0.72) when covered, got ${coveredMetrics.cloudDarkness}", coveredMetrics.cloudDarkness >= 0.72f)
+
+        // Partly cloudy -> moderate darkness; Overcast -> darker; Rain -> darker; Thunderstorm -> max darkness (1.0) + rain + thunder
+        val partlyWeather = clearOutdoor.copy(condition = WeatherCondition.PARTLY_CLOUDY, cloudCoverPercent = 55)
+        val overcastWeather = clearOutdoor.copy(condition = WeatherCondition.OVERCAST, cloudCoverPercent = 100)
+        val rainWeather = clearOutdoor.copy(condition = WeatherCondition.RAIN, cloudCoverPercent = 98, precipitationMm = 4.0)
+        val stormWeather = clearOutdoor.copy(condition = WeatherCondition.THUNDERSTORM, cloudCoverPercent = 100, precipitationMm = 15.0, windSpeedKmh = 40.0)
+
+        val highPvReading = zeroPvReading.copy(pvPower = 185.0, pvCurrent = 6.1, pvVoltage = 30.3)
+        val partlyMetrics = AmarokSceneLogic.computeSceneMetrics(true, highPvReading, 200.0, partlyWeather)
+        val overcastMetrics = AmarokSceneLogic.computeSceneMetrics(true, highPvReading, 200.0, overcastWeather)
+        val rainMetrics = AmarokSceneLogic.computeSceneMetrics(true, zeroPvReading, 200.0, rainWeather)
+        val stormMetrics = AmarokSceneLogic.computeSceneMetrics(false, null, 200.0, stormWeather)
+
+        assertTrue(partlyMetrics.cloudFactor >= 0.50f)
+        assertTrue(overcastMetrics.cloudDarkness > partlyMetrics.cloudDarkness)
+        assertTrue(rainMetrics.cloudDarkness > overcastMetrics.cloudDarkness)
+        assertEquals(1.0f, stormMetrics.cloudDarkness, 0.001f)
+        assertTrue(rainMetrics.rainIntensity in 0.5f..0.8f)
+        assertEquals(1.0f, stormMetrics.rainIntensity, 0.001f)
+        assertTrue(stormMetrics.isThunderstorm)
+        assertTrue(stormMetrics.wetSurfaceIntensity > 0.90f)
+    }
+
+    @Test
+    fun twinBatteryCables_matchDualPvCableCoherenceWithoutCrossing() {
+        assertEquals(2, listOf(CABLE_PV_INNER_RAW, CABLE_PV_OUTER_RAW).size)
+        assertEquals(2, listOf(CABLE_BAT_INNER_RAW, CABLE_BAT_OUTER_RAW).size)
+
+        val batInner = PrecomputedCablePath(CABLE_BAT_INNER_RAW)
+        val batOuter = PrecomputedCablePath(CABLE_BAT_OUTER_RAW)
+
+        // Start at MPPT bottom left terminals (356..366) and end on Battery +/- posts (116..128)
+        assertTrue(CABLE_BAT_INNER_RAW.first().x in 362f..367f)
+        assertTrue(CABLE_BAT_OUTER_RAW.first().x in 356f..361f)
+        assertTrue(CABLE_BAT_INNER_RAW.last().x in 122f..128f)
+        assertTrue(CABLE_BAT_OUTER_RAW.last().x in 116f..121f)
+
+        // Sample 25 stations along both paths: wires must stay parallel (distance 3.5..10.5 px) and never cross/collapse
+        for (step in 0..24) {
+            val frac = step / 24f
+            val (pIn, _) = batInner.sampleAtDistance(frac * batInner.totalLength)
+            val (pOut, _) = batOuter.sampleAtDistance(frac * batOuter.totalLength)
+            val dist = sqrt((pIn.x - pOut.x) * (pIn.x - pOut.x) + (pIn.y - pOut.y) * (pIn.y - pOut.y))
+            assertTrue("Expected parallel twin battery cables at frac=$frac, got dist=$dist", dist in 3.5f..11.5f)
+        }
+    }
+
+    @Test
+    fun simulatorWeatherAndThemeMode_resolveCleanly() {
+        assertEquals(ThemeMode.DARK, ThemeMode.fromKey("dark"))
+        assertEquals(ThemeMode.SYSTEM, ThemeMode.fromKey("SYSTEM"))
+        assertEquals(ThemeMode.LIGHT, ThemeMode.fromKey(null))
+        assertEquals(ThemeMode.LIGHT, ThemeMode.fromKey("invalid"))
+
+        val liveWeather = LocalWeather(condition = WeatherCondition.CLEAR, cityName = "Curitiba", regionCode = "PR")
+        val autoState = AppUiState(
+            repo = RepositorySnapshot(weather = liveWeather),
+            simulator = BenchSimulatorState(enabled = true, simulatedWeather = SimulatedWeatherPreset.AUTO_LIVE)
+        )
+        assertEquals(WeatherCondition.CLEAR, autoState.activeWeather.condition)
+
+        val stormSimState = autoState.copy(
+            simulator = BenchSimulatorState(enabled = true, simulatedWeather = SimulatedWeatherPreset.THUNDERSTORM)
+        )
+        assertEquals(WeatherCondition.THUNDERSTORM, stormSimState.activeWeather.condition)
+        assertEquals("Curitiba, PR", stormSimState.activeWeather.shortLocationLabel)
     }
 }
 

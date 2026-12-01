@@ -1,7 +1,15 @@
 package br.senai.tcc.telemetriafv.ui.screens
 
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -21,7 +29,9 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.outlined.Cloud
 import androidx.compose.material.icons.outlined.CloudDone
+import androidx.compose.material.icons.outlined.DarkMode
 import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Save
 import androidx.compose.material.icons.outlined.School
@@ -56,17 +66,12 @@ import br.senai.tcc.telemetriafv.data.PtBrFormat
 import br.senai.tcc.telemetriafv.data.TelemetryRepository
 import br.senai.tcc.telemetriafv.data.VehicleSettings
 import br.senai.tcc.telemetriafv.ui.AppUiState
-import br.senai.tcc.telemetriafv.ui.SimulatedAlertPreset
+import br.senai.tcc.telemetriafv.ui.SimulatedWeatherPreset
+import br.senai.tcc.telemetriafv.ui.SimulatorUpdate
 import br.senai.tcc.telemetriafv.ui.components.SolaxCard
-import br.senai.tcc.telemetriafv.ui.theme.CableBlue
-import br.senai.tcc.telemetriafv.ui.theme.DividerLight
-import br.senai.tcc.telemetriafv.ui.theme.NavyPrimary
-import br.senai.tcc.telemetriafv.ui.theme.PageBackground
-import br.senai.tcc.telemetriafv.ui.theme.SkyGradientMid
-import br.senai.tcc.telemetriafv.ui.theme.SkyGradientTop
-import br.senai.tcc.telemetriafv.ui.theme.SolaxTeal
-import br.senai.tcc.telemetriafv.ui.theme.SolaxTealSoft
-import br.senai.tcc.telemetriafv.ui.theme.TextMuted
+import br.senai.tcc.telemetriafv.ui.components.pressableScale
+import br.senai.tcc.telemetriafv.ui.theme.LocalSolaxPalette
+import br.senai.tcc.telemetriafv.ui.theme.ThemeMode
 
 @Composable
 fun AccountSettingsScreen(
@@ -74,16 +79,20 @@ fun AccountSettingsScreen(
     onSaveSettings: (VehicleSettings) -> Unit,
     onSetCustomBackend: (String) -> Unit,
     onSetLocalBridge: (Boolean) -> Unit,
+    onSetThemeMode: (ThemeMode) -> Unit,
+    onSaveCustomWeatherCity: (String) -> Unit,
     onRefresh: () -> Unit,
-    onUpdateSimulator: (Boolean, Float, Float, Float, SimulatedAlertPreset) -> Unit,
+    onUpdateSimulator: (SimulatorUpdate) -> Unit,
     contentPadding: PaddingValues = PaddingValues(0.dp)
 ) {
+    val palette = LocalSolaxPalette.current
     val saved = state.repo.settings
     var vehicleName by remember(saved.vehicleName) { mutableStateOf(saved.vehicleName) }
     var sysVoltage by remember(saved.systemVoltage) { mutableIntStateOf(saved.systemVoltage) }
     var capacityAh by remember(saved.batteryCapacityAh) { mutableStateOf(saved.batteryCapacityAh.toInt().toString()) }
     var solarKwp by remember(saved.solarKwp) { mutableStateOf(saved.solarKwp.toString()) }
     var customServer by remember(state.repo.customBackendUrl) { mutableStateOf(state.repo.customBackendUrl) }
+    var weatherCity by remember(state.repo.customWeatherCity) { mutableStateOf(state.repo.customWeatherCity) }
     var savedBanner by remember { mutableStateOf(false) }
 
     Column(
@@ -91,7 +100,7 @@ fun AccountSettingsScreen(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(SkyGradientTop, SkyGradientMid, PageBackground),
+                    colors = listOf(palette.skyGradientTop, palette.skyGradientMid, palette.pageBackground),
                     startY = 0f,
                     endY = 950f
                 )
@@ -105,9 +114,9 @@ fun AccountSettingsScreen(
                 .statusBarsPadding()
                 .padding(horizontal = 18.dp, vertical = 12.dp)
         ) {
-            Text("Conta e Configurações", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = NavyPrimary)
+            Text("Conta e Configurações", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
             Spacer(Modifier.height(4.dp))
-            Text("Parâmetros da Amarok, servidor 24/7 e simulação 3D", fontSize = 13.sp, color = TextMuted)
+            Text("Aparência, clima local, parâmetros da Amarok e servidor 24/7", fontSize = 13.sp, color = palette.textMuted)
         }
 
         Column(
@@ -123,32 +132,130 @@ fun AccountSettingsScreen(
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
-                        modifier = Modifier.size(50.dp).clip(CircleShape).background(SolaxTealSoft),
+                        modifier = Modifier.size(50.dp).clip(CircleShape).background(palette.tealSoft),
                         contentAlignment = Alignment.Center
                     ) {
-                        Icon(Icons.Outlined.School, contentDescription = null, tint = SolaxTeal, modifier = Modifier.size(26.dp))
+                        Icon(Icons.Outlined.School, contentDescription = null, tint = palette.teal, modifier = Modifier.size(26.dp))
                     }
                     Spacer(Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
-                        Text("TCC SENAI — Fotovoltaico Automotivo", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = NavyPrimary)
-                        Text("Domínio oficial: telemetriafv.duckdns.org", fontSize = 12.sp, color = SolaxTeal, fontWeight = FontWeight.Medium)
+                        Text("TCC SENAI — Fotovoltaico Automotivo", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = palette.textPrimary)
+                        Text("Domínio oficial: telemetriafv.duckdns.org", fontSize = 12.sp, color = palette.teal, fontWeight = FontWeight.Medium)
                         Text(
                             text = if (state.repo.pendingSettingsSync) "Alterações salvas localmente (sincronizando...)"
                             else "Configurações sincronizadas com o servidor",
                             fontSize = 11.sp,
-                            color = TextMuted
+                            color = palette.textMuted
                         )
                     }
                 }
             }
 
-            // 2. Configurações do Veículo e Usina (Offline-First + Sync POST /api/settings)
+            // 2. Tema e Clima Local (Aparência Clara / Escura / Sistema + Cidade Meteorológica)
             SolaxCard {
                 Column(modifier = Modifier.padding(18.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.DirectionsCar, contentDescription = null, tint = NavyPrimary, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Outlined.DarkMode, contentDescription = null, tint = palette.teal, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Parâmetros do Veículo e Bateria", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = NavyPrimary)
+                        Text("Aparência e Clima Local", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = palette.textPrimary)
+                    }
+
+                    Spacer(Modifier.height(12.dp))
+                    Text("Tema do aplicativo", fontSize = 13.sp, color = palette.textMuted)
+                    Spacer(Modifier.height(8.dp))
+
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        ThemeMode.entries.forEach { mode ->
+                            val selected = state.repo.themeMode == mode
+                            val bg by animateColorAsState(
+                                targetValue = if (selected) palette.teal else palette.cardSubtleFill,
+                                animationSpec = tween(220),
+                                label = "themeSegBg_${mode.name}"
+                            )
+                            val fg by animateColorAsState(
+                                targetValue = if (selected) Color.White else palette.textPrimary,
+                                animationSpec = tween(220),
+                                label = "themeSegFg_${mode.name}"
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(bg)
+                                    .pressableScale(pressedScale = 0.94f) { onSetThemeMode(mode) }
+                                    .padding(vertical = 10.dp),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                Text(
+                                    text = mode.labelPt,
+                                    color = fg,
+                                    fontWeight = FontWeight.SemiBold,
+                                    fontSize = 13.sp
+                                )
+                            }
+                        }
+                    }
+
+                    Spacer(Modifier.height(14.dp))
+                    HorizontalDivider(color = palette.divider)
+                    Spacer(Modifier.height(12.dp))
+
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.Cloud, contentDescription = null, tint = palette.cableBlue, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(6.dp))
+                        Text(
+                            text = "Clima ativo: ${state.activeWeather.shortLocationLabel} · ${PtBrFormat.intOrDash(state.activeWeather.temperatureC)}°C (${state.activeWeather.condition.displayLabel(state.activeWeather.isDay)})",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = palette.textPrimary
+                        )
+                    }
+
+                    Spacer(Modifier.height(10.dp))
+                    OutlinedTextField(
+                        value = weatherCity,
+                        onValueChange = { weatherCity = it },
+                        label = { Text("Cidade do clima (vazio = Automático por IP/GPS)") },
+                        placeholder = { Text("Ex.: Joinville, Curitiba, São Paulo") },
+                        singleLine = true,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+
+                    Spacer(Modifier.height(10.dp))
+                    Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                        OutlinedButton(
+                            onClick = {
+                                weatherCity = ""
+                                onSaveCustomWeatherCity("")
+                            },
+                            modifier = Modifier.weight(1f).pressableScale(pressedScale = 0.96f) {
+                                weatherCity = ""
+                                onSaveCustomWeatherCity("")
+                            }
+                        ) {
+                            Text("IP / GPS Auto", color = palette.textPrimary, fontSize = 13.sp)
+                        }
+                        Button(
+                            onClick = { onSaveCustomWeatherCity(weatherCity) },
+                            colors = ButtonDefaults.buttonColors(containerColor = palette.teal),
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("Atualizar Clima", color = Color.White, fontSize = 13.sp)
+                        }
+                    }
+                }
+            }
+
+            // 3. Configurações do Veículo e Usina
+            SolaxCard {
+                Column(modifier = Modifier.padding(18.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(Icons.Outlined.DirectionsCar, contentDescription = null, tint = palette.textPrimary, modifier = Modifier.size(20.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text("Parâmetros do Veículo e Bateria", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = palette.textPrimary)
                     }
 
                     Spacer(Modifier.height(14.dp))
@@ -187,23 +294,33 @@ fun AccountSettingsScreen(
 
                     Spacer(Modifier.height(12.dp))
 
-                    Text("Tensão nominal do sistema", fontSize = 13.sp, color = TextMuted)
+                    Text("Tensão nominal do sistema", fontSize = 13.sp, color = palette.textMuted)
                     Spacer(Modifier.height(6.dp))
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         listOf(12, 24).forEach { v ->
                             val selected = sysVoltage == v
+                            val vBg by animateColorAsState(
+                                targetValue = if (selected) palette.teal else palette.cardSubtleFill,
+                                animationSpec = tween(200),
+                                label = "voltBg_$v"
+                            )
+                            val vFg by animateColorAsState(
+                                targetValue = if (selected) Color.White else palette.textPrimary,
+                                animationSpec = tween(200),
+                                label = "voltFg_$v"
+                            )
                             Box(
                                 modifier = Modifier
                                     .weight(1f)
                                     .clip(RoundedCornerShape(10.dp))
-                                    .background(if (selected) SolaxTeal else Color(0xFFF1F5F9))
-                                    .clickable { sysVoltage = v }
+                                    .background(vBg)
+                                    .pressableScale(pressedScale = 0.95f) { sysVoltage = v }
                                     .padding(vertical = 10.dp),
                                 contentAlignment = Alignment.Center
                             ) {
                                 Text(
                                     text = "$v V Automotivo",
-                                    color = if (selected) Color.White else NavyPrimary,
+                                    color = vFg,
                                     fontWeight = FontWeight.SemiBold,
                                     fontSize = 13.sp
                                 )
@@ -224,41 +341,43 @@ fun AccountSettingsScreen(
                             onSaveSettings(newSettings)
                             savedBanner = true
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = SolaxTeal),
+                        colors = ButtonDefaults.buttonColors(containerColor = palette.teal),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth().height(46.dp)
                     ) {
-                        Icon(Icons.Outlined.Save, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Icon(Icons.Outlined.Save, contentDescription = null, tint = Color.White, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Salvar Configurações", fontWeight = FontWeight.Bold)
+                        Text("Salvar Configurações", color = Color.White, fontWeight = FontWeight.Bold)
                     }
 
-                    if (savedBanner) {
-                        Spacer(Modifier.height(8.dp))
-                        Text(
-                            text = "✓ Salvo e enfileirado para sincronização com o servidor!",
-                            fontSize = 12.sp,
-                            color = SolaxTeal,
-                            fontWeight = FontWeight.Medium
-                        )
+                    AnimatedVisibility(visible = savedBanner) {
+                        Column {
+                            Spacer(Modifier.height(8.dp))
+                            Text(
+                                text = "✓ Salvo e enfileirado para sincronização com o servidor!",
+                                fontSize = 12.sp,
+                                color = palette.teal,
+                                fontWeight = FontWeight.Medium
+                            )
+                        }
                     }
                 }
             }
 
-            // 3. Servidor 24/7 da Sala de Aula & Ponte Uplink Local
+            // 4. Servidor 24/7 da Sala de Aula & Ponte Uplink Local
             SolaxCard {
                 Column(modifier = Modifier.padding(18.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
-                        Icon(Icons.Outlined.CloudDone, contentDescription = null, tint = CableBlue, modifier = Modifier.size(20.dp))
+                        Icon(Icons.Outlined.CloudDone, contentDescription = null, tint = palette.cableBlue, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Conexão com o Servidor 24/7", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = NavyPrimary)
+                        Text("Conexão com o Servidor 24/7", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = palette.textPrimary)
                     }
 
                     Spacer(Modifier.height(10.dp))
                     Text(
                         text = "Túnel ativo resolvido: ${state.repo.activeBackendUrl.ifBlank { "Resolvendo via GitHub Raw..." }}",
                         fontSize = 12.sp,
-                        color = TextMuted
+                        color = palette.textMuted
                     )
 
                     Spacer(Modifier.height(12.dp))
@@ -268,18 +387,18 @@ fun AccountSettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Ponte Uplink Local ESP32-S3", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = NavyPrimary)
-                            Text("Lê direto o ESP32 no Wi-Fi local se o túnel oscilar e retransmite ao servidor", fontSize = 11.sp, color = TextMuted)
+                            Text("Ponte Uplink Local ESP32-S3", fontWeight = FontWeight.SemiBold, fontSize = 14.sp, color = palette.textPrimary)
+                            Text("Lê direto o ESP32 no Wi-Fi local se o túnel oscilar e retransmite ao servidor", fontSize = 11.sp, color = palette.textMuted)
                         }
                         Switch(
                             checked = state.repo.localBridgeEnabled,
                             onCheckedChange = onSetLocalBridge,
-                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = SolaxTeal)
+                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = palette.teal)
                         )
                     }
 
                     Spacer(Modifier.height(12.dp))
-                    HorizontalDivider(color = DividerLight)
+                    HorizontalDivider(color = palette.divider)
                     Spacer(Modifier.height(12.dp))
 
                     OutlinedTextField(
@@ -300,23 +419,25 @@ fun AccountSettingsScreen(
                             },
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Automático", color = NavyPrimary, fontSize = 13.sp)
+                            Text("Automático", color = palette.textPrimary, fontSize = 13.sp)
                         }
                         Button(
                             onClick = {
                                 onSetCustomBackend(customServer)
                                 onRefresh()
                             },
-                            colors = ButtonDefaults.buttonColors(containerColor = NavyPrimary),
+                            colors = ButtonDefaults.buttonColors(
+                                containerColor = if (palette.isDark) palette.cableBlue else palette.textPrimary
+                            ),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Reconectar", fontSize = 13.sp)
+                            Text("Reconectar", color = Color.White, fontSize = 13.sp)
                         }
                     }
                 }
             }
 
-            // 4. Simulador Interativo de Bancada (para apresentação à banca em local fechado)
+            // 5. Simulador Interativo de Bancada
             SolaxCard {
                 Column(modifier = Modifier.padding(18.dp)) {
                     Row(
@@ -325,58 +446,108 @@ fun AccountSettingsScreen(
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.weight(1f)) {
-                            Icon(Icons.Outlined.Tune, contentDescription = null, tint = SolaxTeal, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Outlined.Tune, contentDescription = null, tint = palette.teal, modifier = Modifier.size(20.dp))
                             Spacer(Modifier.width(8.dp))
                             Column {
-                                Text("Simulador de Bancada", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = NavyPrimary)
-                                Text("Demonstra nuvens, reflexo solar, cabos, bateria e alertas", fontSize = 11.sp, color = TextMuted)
+                                Text("Simulador de Bancada", fontWeight = FontWeight.Bold, fontSize = 15.sp, color = palette.textPrimary)
+                                Text("Demonstra chuva, trovoada, nuvens escuras, cabos e alertas", fontSize = 11.sp, color = palette.textMuted)
                             }
                         }
                         Switch(
                             checked = state.simulator.enabled,
                             onCheckedChange = {
                                 onUpdateSimulator(
-                                    it,
-                                    state.simulator.simulatedPvWatts,
-                                    state.simulator.simulatedSocPercent,
-                                    state.simulator.simulatedTempC,
-                                    state.simulator.simulatedAlert
+                                    SimulatorUpdate(
+                                        enabled = it,
+                                        pvWatts = state.simulator.simulatedPvWatts,
+                                        socPercent = state.simulator.simulatedSocPercent,
+                                        tempC = state.simulator.simulatedTempC,
+                                        alertPreset = state.simulator.simulatedAlert,
+                                        weatherPreset = state.simulator.simulatedWeather
+                                    )
                                 )
                             },
-                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = SolaxTeal)
+                            colors = SwitchDefaults.colors(checkedThumbColor = Color.White, checkedTrackColor = palette.teal)
                         )
                     }
 
-                    if (state.simulator.enabled) {
-                        val maxPvSim = state.repo.settings.installedSolarWatts.toFloat().coerceAtLeast(200f)
-                        Spacer(Modifier.height(12.dp))
-                        Text("Potência Solar FV: ${PtBrFormat.intOrDash(state.simulator.simulatedPvWatts.toDouble())} W / ${PtBrFormat.intOrDash(state.repo.settings.installedSolarWatts)} Wp", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = NavyPrimary)
-                        Slider(
-                            value = state.simulator.simulatedPvWatts.coerceIn(0f, maxPvSim),
-                            onValueChange = { onUpdateSimulator(true, it, state.simulator.simulatedSocPercent, state.simulator.simulatedTempC, state.simulator.simulatedAlert) },
-                            valueRange = 0f..maxPvSim,
-                            colors = SliderDefaults.colors(thumbColor = SolaxTeal, activeTrackColor = SolaxTeal)
-                        )
+                    AnimatedVisibility(
+                        visible = state.simulator.enabled,
+                        enter = expandVertically(tween(260, easing = FastOutSlowInEasing)) + fadeIn(tween(220)),
+                        exit = shrinkVertically(tween(220)) + fadeOut(tween(180))
+                    ) {
+                        Column {
+                            val maxPvSim = state.repo.settings.installedSolarWatts.toFloat().coerceAtLeast(200f)
+                            Spacer(Modifier.height(12.dp))
+                            Text("Potência Solar FV: ${PtBrFormat.intOrDash(state.simulator.simulatedPvWatts.toDouble())} W / ${PtBrFormat.intOrDash(state.repo.settings.installedSolarWatts)} Wp", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.textPrimary)
+                            Slider(
+                                value = state.simulator.simulatedPvWatts.coerceIn(0f, maxPvSim),
+                                onValueChange = {
+                                    onUpdateSimulator(
+                                        SimulatorUpdate(true, it, state.simulator.simulatedSocPercent, state.simulator.simulatedTempC, state.simulator.simulatedAlert, state.simulator.simulatedWeather)
+                                    )
+                                },
+                                valueRange = 0f..maxPvSim,
+                                colors = SliderDefaults.colors(thumbColor = palette.teal, activeTrackColor = palette.teal)
+                            )
 
-                        Text("Estado de Carga (SOC): ${PtBrFormat.intOrDash(state.simulator.simulatedSocPercent.toDouble())} %", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = NavyPrimary)
-                        Slider(
-                            value = state.simulator.simulatedSocPercent,
-                            onValueChange = { onUpdateSimulator(true, state.simulator.simulatedPvWatts, it, state.simulator.simulatedTempC, state.simulator.simulatedAlert) },
-                            valueRange = 0f..100f,
-                            colors = SliderDefaults.colors(thumbColor = SolaxTeal, activeTrackColor = SolaxTeal)
-                        )
+                            Text("Estado de Carga (SOC): ${PtBrFormat.intOrDash(state.simulator.simulatedSocPercent.toDouble())} %", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.textPrimary)
+                            Slider(
+                                value = state.simulator.simulatedSocPercent,
+                                onValueChange = {
+                                    onUpdateSimulator(
+                                        SimulatorUpdate(true, state.simulator.simulatedPvWatts, it, state.simulator.simulatedTempC, state.simulator.simulatedAlert, state.simulator.simulatedWeather)
+                                    )
+                                },
+                                valueRange = 0f..100f,
+                                colors = SliderDefaults.colors(thumbColor = palette.teal, activeTrackColor = palette.teal)
+                            )
 
-                        Text("Temperatura NTC: ${PtBrFormat.dec(state.simulator.simulatedTempC.toDouble(), 1)} °C", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = NavyPrimary)
-                        Slider(
-                            value = state.simulator.simulatedTempC,
-                            onValueChange = { onUpdateSimulator(true, state.simulator.simulatedPvWatts, state.simulator.simulatedSocPercent, it, state.simulator.simulatedAlert) },
-                            valueRange = 5f..55f,
-                            colors = SliderDefaults.colors(thumbColor = SolaxTeal, activeTrackColor = SolaxTeal)
-                        )
+                            Text("Temperatura NTC: ${PtBrFormat.dec(state.simulator.simulatedTempC.toDouble(), 1)} °C", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = palette.textPrimary)
+                            Slider(
+                                value = state.simulator.simulatedTempC,
+                                onValueChange = {
+                                    onUpdateSimulator(
+                                        SimulatorUpdate(true, state.simulator.simulatedPvWatts, state.simulator.simulatedSocPercent, it, state.simulator.simulatedAlert, state.simulator.simulatedWeather)
+                                    )
+                                },
+                                valueRange = 5f..55f,
+                                colors = SliderDefaults.colors(thumbColor = palette.teal, activeTrackColor = palette.teal)
+                            )
+
+                            Spacer(Modifier.height(4.dp))
+                            Text("Clima simulado na Amarok:", fontSize = 12.sp, color = palette.textMuted)
+                            Spacer(Modifier.height(6.dp))
+                            Row(
+                                modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState()),
+                                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            ) {
+                                SimulatedWeatherPreset.entries.forEach { wp ->
+                                    val selected = state.simulator.simulatedWeather == wp
+                                    Box(
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(8.dp))
+                                            .background(if (selected) palette.tealSoft else palette.cardSubtleFill)
+                                            .pressableScale(pressedScale = 0.93f) {
+                                                onUpdateSimulator(
+                                                    SimulatorUpdate(true, state.simulator.simulatedPvWatts, state.simulator.simulatedSocPercent, state.simulator.simulatedTempC, state.simulator.simulatedAlert, wp)
+                                                )
+                                            }
+                                            .padding(horizontal = 10.dp, vertical = 6.dp)
+                                    ) {
+                                        Text(
+                                            text = wp.shortLabel,
+                                            fontSize = 11.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            color = if (selected) palette.teal else palette.textMuted
+                                        )
+                                    }
+                                }
+                            }
+                        }
                     }
                 }
             }
         }
     }
 }
-

@@ -7,15 +7,114 @@ import java.time.Instant
 import java.time.ZoneId
 import java.time.format.DateTimeFormatter
 import java.util.Locale
-import kotlin.math.abs
 import kotlin.math.max
-import kotlin.math.min
 import kotlin.math.roundToInt
 
 enum class HistoryPeriod(val queryKey: String, val labelPt: String) {
     HOURS("hours", "24 horas (1 min)"),
     DAYS("days", "7 dias (10 min)"),
     WEEKS("weeks", "30 dias (30 min)")
+}
+
+enum class WeatherCondition(
+    private val dayLabelPt: String,
+    private val nightLabelPt: String = dayLabelPt
+) {
+    CLEAR("Ensolarado", "Céu limpo"),
+    MOSTLY_CLEAR("Poucas nuvens", "Poucas nuvens"),
+    PARTLY_CLOUDY("Parc. nublado", "Parc. nublado"),
+    OVERCAST("100% Nublado", "Encoberto"),
+    FOG("Neblina", "Neblina"),
+    DRIZZLE("Garoa", "Garoa"),
+    RAIN("Chovendo", "Chovendo"),
+    HEAVY_RAIN("Chuva forte", "Chuva forte"),
+    THUNDERSTORM("Trovejando", "Tempestade"),
+    SNOW("Granizo / Frio", "Granizo / Frio");
+
+    fun displayLabel(isDay: Boolean = true): String = if (isDay) dayLabelPt else nightLabelPt
+}
+
+data class LocalWeather(
+    val condition: WeatherCondition = WeatherCondition.CLEAR,
+    val wmoCode: Int = 0,
+    val temperatureC: Double = 24.0,
+    val apparentTempC: Double? = null,
+    val cloudCoverPercent: Int = 15,
+    val precipitationMm: Double = 0.0,
+    val windSpeedKmh: Double = 8.0,
+    val humidityPercent: Int = 62,
+    val isDay: Boolean = true,
+    val cityName: String = "Clima local",
+    val regionCode: String = "",
+    val latitude: Double = -23.5505,
+    val longitude: Double = -46.6333,
+    val updatedEpochSec: Long = 0L,
+    val isLiveFetched: Boolean = false
+) {
+    val shortLocationLabel: String
+        get() = when {
+            cityName.isBlank() -> "Clima local"
+            regionCode.isNotBlank() && !cityName.contains(regionCode, ignoreCase = true) && regionCode.length <= 3 ->
+                "$cityName, $regionCode"
+            else -> cityName
+        }
+}
+
+object WeatherCodeMapper {
+    /**
+     * Converte códigos meteorológicos WMO 4677 (Open-Meteo) + precipitação/nebulosidade
+     * para condições ambientais visuais da Amarok.
+     */
+    fun fromWmoCode(
+        wmoCode: Int,
+        precipitationMm: Double = 0.0,
+        cloudCoverPercent: Int = 0
+    ): WeatherCondition {
+        val safePrecip = if (precipitationMm.isFinite()) max(0.0, precipitationMm) else 0.0
+        val safeClouds = cloudCoverPercent.coerceIn(0, 100)
+
+        return when (wmoCode) {
+            95, 96, 99 -> WeatherCondition.THUNDERSTORM
+            71, 73, 75, 77, 85, 86 -> WeatherCondition.SNOW
+            65, 67, 82 -> WeatherCondition.HEAVY_RAIN
+            61, 63, 66, 80, 81 -> WeatherCondition.RAIN
+            51, 53, 55, 56, 57 -> WeatherCondition.DRIZZLE
+            45, 48 -> WeatherCondition.FOG
+            3 -> when {
+                safePrecip >= 2.5 -> WeatherCondition.HEAVY_RAIN
+                safePrecip >= 0.4 -> WeatherCondition.RAIN
+                else -> WeatherCondition.OVERCAST
+            }
+            2 -> when {
+                safePrecip >= 0.5 -> WeatherCondition.RAIN
+                safeClouds >= 92 -> WeatherCondition.OVERCAST
+                else -> WeatherCondition.PARTLY_CLOUDY
+            }
+            1 -> when {
+                safePrecip >= 0.5 -> WeatherCondition.RAIN
+                safeClouds >= 88 -> WeatherCondition.OVERCAST
+                safeClouds >= 45 -> WeatherCondition.PARTLY_CLOUDY
+                else -> WeatherCondition.MOSTLY_CLEAR
+            }
+            0 -> when {
+                safePrecip >= 0.5 -> WeatherCondition.RAIN
+                safeClouds >= 88 -> WeatherCondition.OVERCAST
+                safeClouds >= 45 -> WeatherCondition.PARTLY_CLOUDY
+                safeClouds >= 20 -> WeatherCondition.MOSTLY_CLEAR
+                else -> WeatherCondition.CLEAR
+            }
+            else -> when {
+                wmoCode >= 90 -> WeatherCondition.THUNDERSTORM
+                wmoCode in 70..79 -> WeatherCondition.SNOW
+                wmoCode in 60..69 || wmoCode in 80..84 -> WeatherCondition.RAIN
+                wmoCode in 50..59 -> WeatherCondition.DRIZZLE
+                wmoCode in 40..49 -> WeatherCondition.FOG
+                safeClouds >= 85 -> WeatherCondition.OVERCAST
+                safeClouds >= 40 -> WeatherCondition.PARTLY_CLOUDY
+                else -> WeatherCondition.CLEAR
+            }
+        }
+    }
 }
 
 data class ControllerAlert(
@@ -268,12 +367,6 @@ object EnergyAnalytics {
         }
     }
 
-    /**
-     * Benefícios ambientais (Imagem 5) seguindo os fatores padrão SolaX Cloud:
-     * - CO2 economizado: 0,785 kg/kWh (= 0,000785 t/kWh)
-     * - Plantio equivalente: 15,85 árvores por tonelada de CO2
-     * - Carvão padrão evitado: 0,400 kg/kWh (= ~50% da massa de CO2)
-     */
     data class EnvironmentalImpact(
         val co2Value: Double,
         val co2Unit: String,
@@ -289,8 +382,6 @@ object EnergyAnalytics {
         val coalKg = kwh * 0.400
         val trees = (co2Kg / 1000.0) * 15.85
 
-        // Exibe em toneladas (t) quando >= 10 kg (0,01 t) ou em kg quando ainda em fase inicial (< 10 kg)
-        // para não exibir "0,00 t" quando a Amarok já gerou ex. 0,11 kWh = 86 g de CO2!
         return if (co2Kg >= 10.0 || kwh == 0.0) {
             EnvironmentalImpact(
                 co2Value = co2Kg / 1000.0,
@@ -422,5 +513,97 @@ object TelemetryJsonParser {
         }
         return list
     }
-}
 
+    /**
+     * Faz o parse da resposta da API Open-Meteo (/v1/forecast?...&current=...)
+     * preservando cidade, coordenadas e horário de atualização.
+     */
+    fun parseOpenMeteoWeather(
+        root: JSONObject?,
+        cityName: String,
+        regionCode: String = "",
+        fallbackLat: Double = -23.5505,
+        fallbackLon: Double = -46.6333,
+        nowEpochSec: Long = System.currentTimeMillis() / 1000L
+    ): LocalWeather? {
+        val current = root?.optJSONObject("current") ?: return null
+        val temp = current.optDouble("temperature_2m", 24.0).let { if (it.isFinite()) it.coerceIn(-45.0, 60.0) else 24.0 }
+        val apparent = current.optDouble("apparent_temperature", Double.NaN).takeIf { it.isFinite() }?.coerceIn(-55.0, 65.0)
+        val clouds = current.optInt("cloud_cover", 20).coerceIn(0, 100)
+        val precip = listOf(
+            current.optDouble("precipitation", 0.0),
+            current.optDouble("rain", 0.0),
+            current.optDouble("showers", 0.0)
+        ).filter { it.isFinite() }.maxOrNull()?.coerceAtLeast(0.0) ?: 0.0
+        val wind = current.optDouble("wind_speed_10m", 8.0).let { if (it.isFinite()) it.coerceIn(0.0, 220.0) else 8.0 }
+        val humidity = current.optInt("relative_humidity_2m", 60).coerceIn(0, 100)
+        val isDay = current.optInt("is_day", 1) != 0
+        val wmo = current.optInt("weather_code", 0)
+        val lat = root.optDouble("latitude", fallbackLat).let { if (it.isFinite()) it else fallbackLat }
+        val lon = root.optDouble("longitude", fallbackLon).let { if (it.isFinite()) it else fallbackLon }
+
+        return LocalWeather(
+            condition = WeatherCodeMapper.fromWmoCode(wmo, precip, clouds),
+            wmoCode = wmo,
+            temperatureC = temp,
+            apparentTempC = apparent,
+            cloudCoverPercent = clouds,
+            precipitationMm = precip,
+            windSpeedKmh = wind,
+            humidityPercent = humidity,
+            isDay = isDay,
+            cityName = cityName.ifBlank { "Clima local" },
+            regionCode = regionCode,
+            latitude = lat,
+            longitude = lon,
+            updatedEpochSec = nowEpochSec,
+            isLiveFetched = true
+        )
+    }
+
+    fun serializeWeather(w: LocalWeather): String = JSONObject().apply {
+        put("condition", w.condition.name)
+        put("wmo_code", w.wmoCode)
+        put("temperature_c", w.temperatureC)
+        if (w.apparentTempC != null) put("apparent_temp_c", w.apparentTempC)
+        put("cloud_cover", w.cloudCoverPercent)
+        put("precipitation_mm", w.precipitationMm)
+        put("wind_kmh", w.windSpeedKmh)
+        put("humidity", w.humidityPercent)
+        put("is_day", w.isDay)
+        put("city_name", w.cityName)
+        put("region_code", w.regionCode)
+        put("latitude", w.latitude)
+        put("longitude", w.longitude)
+        put("updated_epoch_sec", w.updatedEpochSec)
+        put("is_live_fetched", w.isLiveFetched)
+    }.toString()
+
+    fun parseCachedWeather(rawJson: String?): LocalWeather? {
+        if (rawJson.isNullOrBlank()) return null
+        return try {
+            val o = JSONObject(rawJson)
+            val condName = o.optString("condition", WeatherCondition.CLEAR.name)
+            val cond = WeatherCondition.entries.firstOrNull { it.name == condName } ?: WeatherCondition.CLEAR
+            LocalWeather(
+                condition = cond,
+                wmoCode = o.optInt("wmo_code", 0),
+                temperatureC = o.optDouble("temperature_c", 24.0),
+                apparentTempC = o.optDouble("apparent_temp_c", Double.NaN).takeIf { it.isFinite() },
+                cloudCoverPercent = o.optInt("cloud_cover", 15).coerceIn(0, 100),
+                precipitationMm = o.optDouble("precipitation_mm", 0.0).coerceAtLeast(0.0),
+                windSpeedKmh = o.optDouble("wind_kmh", 8.0).coerceAtLeast(0.0),
+                humidityPercent = o.optInt("humidity", 60).coerceIn(0, 100),
+                isDay = o.optBoolean("is_day", true),
+                cityName = o.optString("city_name", "Clima local"),
+                regionCode = o.optString("region_code", ""),
+                latitude = o.optDouble("latitude", -23.5505),
+                longitude = o.optDouble("longitude", -46.6333),
+                updatedEpochSec = o.optLong("updated_epoch_sec", 0L),
+                isLiveFetched = o.optBoolean("is_live_fetched", false)
+            )
+        } catch (_: Exception) {
+            null
+        }
+    }
+}

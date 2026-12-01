@@ -1,7 +1,16 @@
 package br.senai.tcc.telemetriafv.ui
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.animation.Crossfade
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInHorizontally
+import androidx.compose.animation.slideOutHorizontally
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.material3.Scaffold
 import androidx.compose.runtime.Composable
@@ -13,9 +22,11 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import br.senai.tcc.telemetriafv.data.ControllerAlert
 import br.senai.tcc.telemetriafv.data.HistoryPeriod
 import br.senai.tcc.telemetriafv.data.HistoryPoint
+import br.senai.tcc.telemetriafv.data.LocalWeather
 import br.senai.tcc.telemetriafv.data.RepositorySnapshot
 import br.senai.tcc.telemetriafv.data.TelemetryReading
 import br.senai.tcc.telemetriafv.data.VehicleSettings
+import br.senai.tcc.telemetriafv.data.WeatherCondition
 import br.senai.tcc.telemetriafv.ui.components.SolaxBottomNavigationBar
 import br.senai.tcc.telemetriafv.ui.screens.AccountSettingsScreen
 import br.senai.tcc.telemetriafv.ui.screens.BatteryDetailScreen
@@ -23,8 +34,9 @@ import br.senai.tcc.telemetriafv.ui.screens.DevicesScreen
 import br.senai.tcc.telemetriafv.ui.screens.IntelligenceScreen
 import br.senai.tcc.telemetriafv.ui.screens.OverviewScreen
 import br.senai.tcc.telemetriafv.ui.screens.SolarDetailScreen
-import br.senai.tcc.telemetriafv.ui.theme.PageBackground
+import br.senai.tcc.telemetriafv.ui.theme.LocalSolaxPalette
 import br.senai.tcc.telemetriafv.ui.theme.TelemetriaFVTheme
+import br.senai.tcc.telemetriafv.ui.theme.ThemeMode
 
 @Composable
 fun TelemetriaApp(vm: TelemetryViewModel = viewModel()) {
@@ -41,11 +53,14 @@ fun TelemetriaApp(vm: TelemetryViewModel = viewModel()) {
         onOpenBattery = vm::openBatteryDetail,
         onBack = { vm.navigateBack() },
         onRefresh = vm::refreshNow,
+        onRefreshWeather = vm::refreshWeatherNow,
+        onSaveCustomWeatherCity = vm::setCustomWeatherCity,
+        onSetThemeMode = vm::setThemeMode,
         onSelectPeriod = vm::selectPeriod,
         onSaveSettings = vm::saveVehicleSettings,
         onSetCustomBackend = vm::setCustomBackendUrl,
         onSetLocalBridge = vm::setLocalBridgeEnabled,
-        onUpdateSimulator = vm::updateSimulator
+        onUpdateSimulator = vm::applySimulatorUpdate
     )
 }
 
@@ -57,17 +72,21 @@ fun TelemetriaAppContent(
     onOpenBattery: () -> Unit,
     onBack: () -> Unit,
     onRefresh: () -> Unit,
+    onRefreshWeather: () -> Unit = {},
+    onSaveCustomWeatherCity: (String) -> Unit = {},
+    onSetThemeMode: (ThemeMode) -> Unit = {},
     onSelectPeriod: (HistoryPeriod) -> Unit,
     onSaveSettings: (VehicleSettings) -> Unit,
     onSetCustomBackend: (String) -> Unit,
     onSetLocalBridge: (Boolean) -> Unit,
-    onUpdateSimulator: (Boolean, Float, Float, Float, SimulatedAlertPreset) -> Unit
+    onUpdateSimulator: (SimulatorUpdate) -> Unit
 ) {
+    val palette = LocalSolaxPalette.current
     val showBottomBar = state.subRoute == SubRoute.NONE
 
     Scaffold(
         modifier = Modifier.fillMaxSize(),
-        containerColor = PageBackground,
+        containerColor = palette.pageBackground,
         bottomBar = {
             if (showBottomBar) {
                 SolaxBottomNavigationBar(
@@ -77,7 +96,48 @@ fun TelemetriaAppContent(
             }
         }
     ) { innerPadding ->
-        Crossfade(targetState = state.subRoute to state.currentTab, label = "mainNav") { (route, tab) ->
+        AnimatedContent(
+            targetState = state.subRoute to state.currentTab,
+            transitionSpec = {
+                val (fromSub, fromTab) = initialState
+                val (toSub, toTab) = targetState
+
+                when {
+                    // Abrindo sub-tela de detalhe (Solar / Bateria): desliza da direita com leve ganho de escala
+                    fromSub == SubRoute.NONE && toSub != SubRoute.NONE -> {
+                        (slideInHorizontally(tween(320, easing = FastOutSlowInEasing)) { it / 3 } +
+                            fadeIn(tween(260)) +
+                            scaleIn(tween(320, easing = FastOutSlowInEasing), initialScale = 0.96f))
+                            .togetherWith(
+                                slideOutHorizontally(tween(280, easing = FastOutSlowInEasing)) { -it / 6 } +
+                                    fadeOut(tween(220))
+                            )
+                    }
+                    // Voltando de sub-tela para a aba principal: desliza de volta para a direita
+                    fromSub != SubRoute.NONE && toSub == SubRoute.NONE -> {
+                        (slideInHorizontally(tween(280, easing = FastOutSlowInEasing)) { -it / 6 } +
+                            fadeIn(tween(240)))
+                            .togetherWith(
+                                slideOutHorizontally(tween(300, easing = FastOutSlowInEasing)) { it / 3 } +
+                                    fadeOut(tween(220)) +
+                                    scaleOut(tween(300, easing = FastOutSlowInEasing), targetScale = 0.96f)
+                            )
+                    }
+                    // Navegação direcional entre as 4 abas inferiores
+                    fromTab != toTab -> {
+                        val movingRight = toTab.ordinal > fromTab.ordinal
+                        (slideInHorizontally(tween(270, easing = FastOutSlowInEasing)) { if (movingRight) it / 4 else -it / 4 } +
+                            fadeIn(tween(230)))
+                            .togetherWith(
+                                slideOutHorizontally(tween(250, easing = FastOutSlowInEasing)) { if (movingRight) -it / 4 else it / 4 } +
+                                    fadeOut(tween(190))
+                            )
+                    }
+                    else -> fadeIn(tween(220)) togetherWith fadeOut(tween(180))
+                }
+            },
+            label = "mainScreenTransitions"
+        ) { (route, tab) ->
             when (route) {
                 SubRoute.SOLAR_DETAIL -> SolarDetailScreen(
                     state = state,
@@ -100,6 +160,9 @@ fun TelemetriaAppContent(
                         onOpenSettingsTab = { onSelectTab(BottomTab.ACCOUNT) },
                         onOpenDevicesTab = { onSelectTab(BottomTab.DEVICE) },
                         onRefresh = onRefresh,
+                        onRefreshWeather = onRefreshWeather,
+                        onSaveCustomWeatherCity = onSaveCustomWeatherCity,
+                        onSetThemeMode = onSetThemeMode,
                         onSelectPeriod = onSelectPeriod,
                         onUpdateSimulator = onUpdateSimulator,
                         contentPadding = innerPadding
@@ -120,6 +183,8 @@ fun TelemetriaAppContent(
                         onSaveSettings = onSaveSettings,
                         onSetCustomBackend = onSetCustomBackend,
                         onSetLocalBridge = onSetLocalBridge,
+                        onSetThemeMode = onSetThemeMode,
+                        onSaveCustomWeatherCity = onSaveCustomWeatherCity,
                         onRefresh = onRefresh,
                         onUpdateSimulator = onUpdateSimulator,
                         contentPadding = innerPadding
@@ -136,7 +201,18 @@ private fun samplePreviewState(
     pvPower: Double = 172.0,
     batteryPower: Double = pvPower * 0.95,
     soc: Double = 84.0,
-    alerts: List<ControllerAlert> = emptyList()
+    alerts: List<ControllerAlert> = emptyList(),
+    weather: LocalWeather = LocalWeather(
+        condition = WeatherCondition.CLEAR,
+        wmoCode = 0,
+        temperatureC = 26.0,
+        cloudCoverPercent = 8,
+        cityName = "Joinville",
+        regionCode = "SC",
+        isDay = true,
+        isLiveFetched = true
+    ),
+    themeMode: ThemeMode = ThemeMode.LIGHT
 ): AppUiState {
     val now = 1796065900L
     val sampleReading = TelemetryReading(
@@ -186,111 +262,154 @@ private fun samplePreviewState(
             latest = sampleReading,
             history = sampleHistory,
             tempMinToday = 19.0,
-            tempMaxToday = 25.0
+            tempMaxToday = 25.0,
+            weather = weather,
+            themeMode = themeMode
         )
     )
-}
-
-@Preview(showBackground = true, widthDp = 390, heightDp = 1520)
-@Composable
-fun OverviewFullScrollPreview() {
-    TelemetriaFVTheme {
-        TelemetriaAppContent(
-            state = samplePreviewState(pvPower = 172.0, soc = 88.0),
-            onSelectTab = {}, onOpenSolar = {}, onOpenBattery = {}, onBack = {},
-            onRefresh = {}, onSelectPeriod = {}, onSaveSettings = {},
-            onSetCustomBackend = {}, onSetLocalBridge = {}, onUpdateSimulator = { _, _, _, _, _ -> }
-        )
-    }
 }
 
 @Preview(showBackground = true, widthDp = 390, heightDp = 844)
 @Composable
 fun OverviewSunnyPreview() {
-    TelemetriaFVTheme {
+    val st = samplePreviewState(pvPower = 185.0, soc = 92.0)
+    TelemetriaFVTheme(themeMode = st.repo.themeMode) {
         TelemetriaAppContent(
-            state = samplePreviewState(pvPower = 185.0, soc = 92.0),
+            state = st,
             onSelectTab = {}, onOpenSolar = {}, onOpenBattery = {}, onBack = {},
             onRefresh = {}, onSelectPeriod = {}, onSaveSettings = {},
-            onSetCustomBackend = {}, onSetLocalBridge = {}, onUpdateSimulator = { _, _, _, _, _ -> }
+            onSetCustomBackend = {}, onSetLocalBridge = {}, onUpdateSimulator = {}
         )
     }
 }
 
 @Preview(showBackground = true, widthDp = 390, heightDp = 844)
 @Composable
-fun OverviewIdleTranslucentCablesPreview() {
-    TelemetriaFVTheme {
+fun OverviewThunderstormPreview() {
+    val st = samplePreviewState(
+        pvPower = 12.0,
+        batteryPower = 10.5,
+        soc = 74.0,
+        weather = LocalWeather(
+            condition = WeatherCondition.THUNDERSTORM,
+            wmoCode = 95,
+            temperatureC = 19.0,
+            cloudCoverPercent = 100,
+            precipitationMm = 12.4,
+            windSpeedKmh = 36.0,
+            cityName = "Joinville",
+            regionCode = "SC",
+            isDay = true,
+            isLiveFetched = true
+        )
+    )
+    TelemetriaFVTheme(themeMode = st.repo.themeMode) {
         TelemetriaAppContent(
-            state = samplePreviewState(pvPower = 0.0, batteryPower = 0.0, soc = 35.0),
+            state = st,
             onSelectTab = {}, onOpenSolar = {}, onOpenBattery = {}, onBack = {},
             onRefresh = {}, onSelectPeriod = {}, onSaveSettings = {},
-            onSetCustomBackend = {}, onSetLocalBridge = {}, onUpdateSimulator = { _, _, _, _, _ -> }
+            onSetCustomBackend = {}, onSetLocalBridge = {}, onUpdateSimulator = {}
         )
     }
 }
 
 @Preview(showBackground = true, widthDp = 390, heightDp = 844)
 @Composable
-fun OverviewBatteryOverchargeAlertPreview() {
-    TelemetriaFVTheme {
+fun OverviewDarkThemeRainPreview() {
+    val st = samplePreviewState(
+        pvPower = 38.0,
+        batteryPower = 35.0,
+        soc = 81.0,
+        weather = LocalWeather(
+            condition = WeatherCondition.RAIN,
+            wmoCode = 61,
+            temperatureC = 18.0,
+            cloudCoverPercent = 98,
+            precipitationMm = 4.2,
+            windSpeedKmh = 22.0,
+            cityName = "Curitiba",
+            regionCode = "PR",
+            isDay = false,
+            isLiveFetched = true
+        ),
+        themeMode = ThemeMode.DARK
+    )
+    TelemetriaFVTheme(themeMode = ThemeMode.DARK) {
         TelemetriaAppContent(
-            state = samplePreviewState(
-                pvPower = 140.0,
-                soc = 100.0,
-                alerts = listOf(ControllerAlert("BAT_OVERVOLT", "Sobrecarga na bateria", "error", "0x3200"))
-            ),
+            state = st,
             onSelectTab = {}, onOpenSolar = {}, onOpenBattery = {}, onBack = {},
             onRefresh = {}, onSelectPeriod = {}, onSaveSettings = {},
-            onSetCustomBackend = {}, onSetLocalBridge = {}, onUpdateSimulator = { _, _, _, _, _ -> }
+            onSetCustomBackend = {}, onSetLocalBridge = {}, onUpdateSimulator = {}
         )
     }
 }
 
 @Preview(showBackground = true, widthDp = 390, heightDp = 844)
 @Composable
-fun OverviewSolarAndMpptAlertPreview() {
-    TelemetriaFVTheme {
+fun OverviewOvercastCoveredPreview() {
+    val st = samplePreviewState(
+        pvPower = 0.0,
+        batteryPower = 0.0,
+        soc = 62.0,
+        weather = LocalWeather(
+            condition = WeatherCondition.OVERCAST,
+            wmoCode = 3,
+            temperatureC = 21.0,
+            cloudCoverPercent = 100,
+            cityName = "São Paulo",
+            regionCode = "SP",
+            isDay = true,
+            isLiveFetched = true
+        )
+    )
+    TelemetriaFVTheme(themeMode = st.repo.themeMode) {
         TelemetriaAppContent(
-            state = samplePreviewState(
-                pvPower = 95.0,
-                batteryPower = 0.0,
-                soc = 54.0,
-                alerts = listOf(
-                    ControllerAlert("BAT_UNDERVOLT", "Subtensão na bateria", "warn", "0x3200"),
-                    ControllerAlert("PV_OVERVOLT", "Sobretensão na entrada FV", "error", "0x3201"),
-                    ControllerAlert("CTRL_FAULT", "Falha interna na controladora MPPT", "error", "0x3201")
-                )
-            ),
+            state = st,
             onSelectTab = {}, onOpenSolar = {}, onOpenBattery = {}, onBack = {},
             onRefresh = {}, onSelectPeriod = {}, onSaveSettings = {},
-            onSetCustomBackend = {}, onSetLocalBridge = {}, onUpdateSimulator = { _, _, _, _, _ -> }
+            onSetCustomBackend = {}, onSetLocalBridge = {}, onUpdateSimulator = {}
         )
     }
 }
 
 @Preview(showBackground = true, widthDp = 390, heightDp = 844)
 @Composable
-fun SolarScreenPreview() {
-    TelemetriaFVTheme {
+fun AccountDarkThemePreview() {
+    val st = samplePreviewState(tab = BottomTab.ACCOUNT, themeMode = ThemeMode.DARK)
+    TelemetriaFVTheme(themeMode = ThemeMode.DARK) {
         TelemetriaAppContent(
-            state = samplePreviewState(subRoute = SubRoute.SOLAR_DETAIL),
+            state = st,
             onSelectTab = {}, onOpenSolar = {}, onOpenBattery = {}, onBack = {},
             onRefresh = {}, onSelectPeriod = {}, onSaveSettings = {},
-            onSetCustomBackend = {}, onSetLocalBridge = {}, onUpdateSimulator = { _, _, _, _, _ -> }
+            onSetCustomBackend = {}, onSetLocalBridge = {}, onUpdateSimulator = {}
         )
     }
 }
 
 @Preview(showBackground = true, widthDp = 390, heightDp = 844)
 @Composable
-fun BatteryScreenPreview() {
-    TelemetriaFVTheme {
+fun SolarScreenDarkPreview() {
+    val st = samplePreviewState(subRoute = SubRoute.SOLAR_DETAIL, themeMode = ThemeMode.DARK)
+    TelemetriaFVTheme(themeMode = ThemeMode.DARK) {
         TelemetriaAppContent(
-            state = samplePreviewState(subRoute = SubRoute.BATTERY_DETAIL),
+            state = st,
             onSelectTab = {}, onOpenSolar = {}, onOpenBattery = {}, onBack = {},
             onRefresh = {}, onSelectPeriod = {}, onSaveSettings = {},
-            onSetCustomBackend = {}, onSetLocalBridge = {}, onUpdateSimulator = { _, _, _, _, _ -> }
+            onSetCustomBackend = {}, onSetLocalBridge = {}, onUpdateSimulator = {}
+        )
+    }
+}
+
+@Preview(showBackground = true, widthDp = 390, heightDp = 844)
+@Composable
+fun BatteryScreenDarkPreview() {
+    val st = samplePreviewState(subRoute = SubRoute.BATTERY_DETAIL, themeMode = ThemeMode.DARK)
+    TelemetriaFVTheme(themeMode = ThemeMode.DARK) {
+        TelemetriaAppContent(
+            state = st,
+            onSelectTab = {}, onOpenSolar = {}, onOpenBattery = {}, onBack = {},
+            onRefresh = {}, onSelectPeriod = {}, onSaveSettings = {},
+            onSetCustomBackend = {}, onSetLocalBridge = {}, onUpdateSimulator = {}
         )
     }
 }

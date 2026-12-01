@@ -1,9 +1,14 @@
 package br.senai.tcc.telemetriafv.ui.screens
 
 import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.core.FastOutSlowInEasing
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.expandVertically
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.shrinkVertically
 import androidx.compose.foundation.background
-import androidx.compose.foundation.clickable
-import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -25,7 +30,6 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.rounded.ArrowBackIos
 import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Edit
-import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.SolarPower
@@ -33,7 +37,6 @@ import androidx.compose.material.icons.outlined.Wifi
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
@@ -45,8 +48,8 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.rotate
 import androidx.compose.ui.graphics.Brush
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextAlign
@@ -59,24 +62,9 @@ import br.senai.tcc.telemetriafv.ui.AppUiState
 import br.senai.tcc.telemetriafv.ui.components.SolarPanels3DHero
 import br.senai.tcc.telemetriafv.ui.components.SolaxCard
 import br.senai.tcc.telemetriafv.ui.components.StatusPillBadge
-import br.senai.tcc.telemetriafv.ui.theme.DividerLight
-import br.senai.tcc.telemetriafv.ui.theme.NavyPrimary
-import br.senai.tcc.telemetriafv.ui.theme.OfflineBadgeBg
-import br.senai.tcc.telemetriafv.ui.theme.OfflineBadgeText
-import br.senai.tcc.telemetriafv.ui.theme.PageBackground
-import br.senai.tcc.telemetriafv.ui.theme.SkyGradientMid
-import br.senai.tcc.telemetriafv.ui.theme.SkyGradientTop
-import br.senai.tcc.telemetriafv.ui.theme.SolaxTeal
-import br.senai.tcc.telemetriafv.ui.theme.SolaxTealSoft
-import br.senai.tcc.telemetriafv.ui.theme.TextMuted
+import br.senai.tcc.telemetriafv.ui.components.pressableScale
+import br.senai.tcc.telemetriafv.ui.theme.LocalSolaxPalette
 
-/**
- * Tela "Solar" fiel à Imagem 2:
- * - Topo com botão voltar + título "Solar".
- * - Hero 3D dos painéis fotovoltaicos sobre malha solar + "Hora da última atualização".
- * - Card da instalação (Volkswagen Amarok - Prata + Capacidade fotovoltaica editável kWp).
- * - Card expansível da controladora Epever XTRA 2210N + tabela MPPT (Tensão V, Atual A, Poder W).
- */
 @Composable
 fun SolarDetailScreen(
     state: AppUiState,
@@ -84,6 +72,7 @@ fun SolarDetailScreen(
     onSaveSettings: (VehicleSettings) -> Unit,
     contentPadding: PaddingValues = PaddingValues(0.dp)
 ) {
+    val palette = LocalSolaxPalette.current
     val reading = state.activeReading
     val online = state.effectiveOnline
     val settings = state.repo.settings
@@ -91,16 +80,25 @@ fun SolarDetailScreen(
     var showEditKwpDialog by remember { mutableStateOf(false) }
     var kwpInput by remember(settings.solarKwp) { mutableStateOf(settings.solarKwp.toString()) }
 
+    val chevronRotation by animateFloatAsState(
+        targetValue = if (controllerExpanded) 0f else 180f,
+        animationSpec = tween(260, easing = FastOutSlowInEasing),
+        label = "mpptChevron"
+    )
+
     if (showEditKwpDialog) {
         AlertDialog(
             onDismissRequest = { showEditKwpDialog = false },
+            containerColor = palette.cardSurface,
+            titleContentColor = palette.textPrimary,
+            textContentColor = palette.textPrimary,
             title = { Text("Capacidade Fotovoltaica (kWp)", fontWeight = FontWeight.Bold) },
             text = {
                 Column {
                     Text(
                         "Informe a potência nominal instalada no teto da Amarok (ex.: 0.20 kWp = 200 Wp):",
                         fontSize = 13.sp,
-                        color = TextMuted
+                        color = palette.textMuted
                     )
                     Spacer(Modifier.height(10.dp))
                     OutlinedTextField(
@@ -123,12 +121,12 @@ fun SolarDetailScreen(
                         showEditKwpDialog = false
                     }
                 ) {
-                    Text("Salvar", color = SolaxTeal, fontWeight = FontWeight.Bold)
+                    Text("Salvar", color = palette.teal, fontWeight = FontWeight.Bold)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showEditKwpDialog = false }) {
-                    Text("Cancelar", color = TextMuted)
+                    Text("Cancelar", color = palette.textMuted)
                 }
             }
         )
@@ -139,7 +137,7 @@ fun SolarDetailScreen(
             .fillMaxSize()
             .background(
                 Brush.verticalGradient(
-                    colors = listOf(SkyGradientTop, SkyGradientMid, PageBackground),
+                    colors = listOf(palette.skyGradientTop, palette.skyGradientMid, palette.pageBackground),
                     startY = 0f,
                     endY = 1100f
                 )
@@ -147,7 +145,6 @@ fun SolarDetailScreen(
             .verticalScroll(rememberScrollState())
             .padding(bottom = contentPadding.calculateBottomPadding() + 24.dp)
     ) {
-        // Barra superior "< Solar" limpa sem círculo de fundo (fiel à Imagem 2)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -158,16 +155,13 @@ fun SolarDetailScreen(
                 modifier = Modifier
                     .size(36.dp)
                     .align(Alignment.CenterStart)
-                    .clickable(
-                        interactionSource = remember { MutableInteractionSource() },
-                        indication = null
-                    ) { onBack() },
+                    .pressableScale(pressedScale = 0.86f, onClick = onBack),
                 contentAlignment = Alignment.CenterStart
             ) {
                 Icon(
                     imageVector = Icons.AutoMirrored.Rounded.ArrowBackIos,
                     contentDescription = "Voltar",
-                    tint = NavyPrimary,
+                    tint = palette.textPrimary,
                     modifier = Modifier.size(20.dp)
                 )
             }
@@ -175,12 +169,11 @@ fun SolarDetailScreen(
                 text = "Solar",
                 fontSize = 19.sp,
                 fontWeight = FontWeight.SemiBold,
-                color = NavyPrimary,
+                color = palette.textPrimary,
                 modifier = Modifier.align(Alignment.Center)
             )
         }
 
-        // Hero 3D dos módulos fotovoltaicos + horário da última leitura (Imagem 2)
         Box(
             modifier = Modifier
                 .fillMaxWidth()
@@ -202,7 +195,7 @@ fun SolarDetailScreen(
                     else "Offline"
                 }",
                 fontSize = 12.sp,
-                color = TextMuted,
+                color = palette.textMuted,
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -216,7 +209,6 @@ fun SolarDetailScreen(
                 .padding(horizontal = 16.dp),
             verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
-            // Card 1 — Dados da Usina Veicular (Imagem 2)
             SolaxCard {
                 Column(modifier = Modifier.padding(18.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -224,13 +216,13 @@ fun SolarDetailScreen(
                             modifier = Modifier
                                 .size(54.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(Color(0xFFE6F0FA)),
+                                .background(palette.infoSoftBg),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.DirectionsCar,
                                 contentDescription = null,
-                                tint = NavyPrimary,
+                                tint = palette.textPrimary,
                                 modifier = Modifier.size(30.dp)
                             )
                         }
@@ -240,7 +232,7 @@ fun SolarDetailScreen(
                                 text = settings.vehicleName.uppercase(),
                                 fontSize = 16.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = NavyPrimary
+                                color = palette.textPrimary
                             )
                             Spacer(Modifier.height(6.dp))
                             StatusPillBadge(
@@ -252,13 +244,15 @@ fun SolarDetailScreen(
                     }
 
                     Spacer(Modifier.height(16.dp))
-                    HorizontalDivider(color = DividerLight)
+                    HorizontalDivider(color = palette.divider)
                     Spacer(Modifier.height(14.dp))
 
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { showEditKwpDialog = true },
+                            .clip(RoundedCornerShape(8.dp))
+                            .pressableScale(pressedScale = 0.98f) { showEditKwpDialog = true }
+                            .padding(vertical = 4.dp),
                         horizontalArrangement = Arrangement.SpaceBetween,
                         verticalAlignment = Alignment.CenterVertically
                     ) {
@@ -266,14 +260,14 @@ fun SolarDetailScreen(
                             Icon(
                                 imageVector = Icons.Outlined.SolarPower,
                                 contentDescription = null,
-                                tint = NavyPrimary,
+                                tint = palette.textPrimary,
                                 modifier = Modifier.size(18.dp)
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
                                 text = "Capacidade fotovoltaica da usina",
                                 fontSize = 13.sp,
-                                color = NavyPrimary
+                                color = palette.textPrimary
                             )
                         }
                         Row(verticalAlignment = Alignment.CenterVertically) {
@@ -281,13 +275,13 @@ fun SolarDetailScreen(
                                 text = "${PtBrFormat.dec(settings.solarKwp, 2)} kWp",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = NavyPrimary
+                                color = palette.textPrimary
                             )
                             Spacer(Modifier.width(6.dp))
                             Icon(
                                 imageVector = Icons.Outlined.Edit,
                                 contentDescription = "Editar kWp",
-                                tint = NavyPrimary,
+                                tint = palette.textPrimary,
                                 modifier = Modifier.size(16.dp)
                             )
                         }
@@ -295,26 +289,25 @@ fun SolarDetailScreen(
                 }
             }
 
-            // Card 2 — Controladora Epever XTRA 2210N + Tabela MPPT (idêntica à Imagem 2!)
             SolaxCard {
                 Column(modifier = Modifier.padding(18.dp)) {
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
-                            .clickable { controllerExpanded = !controllerExpanded },
+                            .pressableScale(pressedScale = 0.98f) { controllerExpanded = !controllerExpanded },
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
                             modifier = Modifier
                                 .size(50.dp)
                                 .clip(RoundedCornerShape(10.dp))
-                                .background(Color(0xFFF1F5F9)),
+                                .background(palette.cardSubtleFill),
                             contentAlignment = Alignment.Center
                         ) {
                             Icon(
                                 imageVector = Icons.Outlined.Memory,
                                 contentDescription = null,
-                                tint = NavyPrimary,
+                                tint = palette.textPrimary,
                                 modifier = Modifier.size(26.dp)
                             )
                         }
@@ -325,20 +318,20 @@ fun SolarDetailScreen(
                                     text = "XTRA-2210N",
                                     fontSize = 16.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = NavyPrimary
+                                    color = palette.textPrimary
                                 )
                                 Spacer(Modifier.width(8.dp))
                                 Box(
                                     modifier = Modifier
                                         .size(22.dp)
                                         .clip(RoundedCornerShape(11.dp))
-                                        .background(if (online) SolaxTealSoft else OfflineBadgeBg),
+                                        .background(if (online) palette.tealSoft else palette.offlineBadgeBg),
                                     contentAlignment = Alignment.Center
                                 ) {
                                     Icon(
                                         imageVector = Icons.Outlined.Wifi,
                                         contentDescription = null,
-                                        tint = if (online) SolaxTeal else OfflineBadgeText,
+                                        tint = if (online) palette.teal else palette.offlineBadgeText,
                                         modifier = Modifier.size(14.dp)
                                     )
                                 }
@@ -347,23 +340,28 @@ fun SolarDetailScreen(
                             Text(
                                 text = reading?.deviceId ?: "ESP32S3_EPEVER_01",
                                 fontSize = 12.sp,
-                                color = TextMuted
+                                color = palette.textMuted
                             )
                         }
                         Icon(
-                            imageVector = if (controllerExpanded) Icons.Outlined.KeyboardArrowUp else Icons.Outlined.KeyboardArrowDown,
+                            imageVector = Icons.Outlined.KeyboardArrowUp,
                             contentDescription = "Expandir",
-                            tint = TextMuted
+                            tint = palette.textMuted,
+                            modifier = Modifier.rotate(chevronRotation)
                         )
                     }
 
-                    AnimatedVisibility(visible = controllerExpanded) {
+                    AnimatedVisibility(
+                        visible = controllerExpanded,
+                        enter = expandVertically(tween(260, easing = FastOutSlowInEasing)) + fadeIn(tween(220)),
+                        exit = shrinkVertically(tween(220)) + fadeOut(tween(180))
+                    ) {
                         Column(modifier = Modifier.fillMaxWidth()) {
                             Spacer(Modifier.height(16.dp))
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clickable { showEditKwpDialog = true },
+                                    .pressableScale(pressedScale = 0.98f) { showEditKwpDialog = true },
                                 horizontalArrangement = Arrangement.SpaceBetween,
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
@@ -371,19 +369,19 @@ fun SolarDetailScreen(
                                     text = "Capacidade total de FV(kWp)",
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = NavyPrimary
+                                    color = palette.textPrimary
                                 )
                                 Row(verticalAlignment = Alignment.CenterVertically) {
                                     Text(
                                         text = "${PtBrFormat.intOrDash(settings.installedSolarWatts)} Wp",
                                         fontSize = 14.sp,
-                                        color = TextMuted
+                                        color = palette.textMuted
                                     )
                                     Spacer(Modifier.width(6.dp))
                                     Icon(
                                         imageVector = Icons.Outlined.Edit,
                                         contentDescription = null,
-                                        tint = TextMuted,
+                                        tint = palette.textMuted,
                                         modifier = Modifier.size(16.dp)
                                     )
                                 }
@@ -391,12 +389,11 @@ fun SolarDetailScreen(
 
                             Spacer(Modifier.height(18.dp))
 
-                            // Cabeçalho da Tabela MPPT (exatamente como na Imagem 2: MPPT | Tensão(V) | Atual(A) | Poder(W))
                             Row(modifier = Modifier.fillMaxWidth()) {
-                                Text("MPPT", fontSize = 13.sp, color = NavyPrimary, modifier = Modifier.weight(1.15f))
-                                Text("Tensão(V)", fontSize = 13.sp, color = TextMuted, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-                                Text("Atual(A)", fontSize = 13.sp, color = TextMuted, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-                                Text("Poder(W)", fontSize = 13.sp, color = TextMuted, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+                                Text("MPPT", fontSize = 13.sp, color = palette.textPrimary, modifier = Modifier.weight(1.15f))
+                                Text("Tensão(V)", fontSize = 13.sp, color = palette.textMuted, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+                                Text("Atual(A)", fontSize = 13.sp, color = palette.textMuted, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+                                Text("Poder(W)", fontSize = 13.sp, color = palette.textMuted, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
                             }
 
                             Spacer(Modifier.height(14.dp))
@@ -436,6 +433,7 @@ private fun MpptTableRow(
     current: String,
     power: String
 ) {
+    val palette = LocalSolaxPalette.current
     Row(
         modifier = Modifier.fillMaxWidth(),
         verticalAlignment = Alignment.CenterVertically
@@ -444,14 +442,14 @@ private fun MpptTableRow(
             text = name,
             fontSize = 14.sp,
             fontWeight = FontWeight.Medium,
-            color = NavyPrimary,
+            color = palette.textPrimary,
             modifier = Modifier.weight(1.15f)
         )
         Text(
             text = voltage,
             fontSize = 14.sp,
             fontWeight = FontWeight.Medium,
-            color = NavyPrimary,
+            color = palette.textPrimary,
             textAlign = TextAlign.Center,
             modifier = Modifier.weight(1f)
         )
@@ -459,7 +457,7 @@ private fun MpptTableRow(
             text = current,
             fontSize = 14.sp,
             fontWeight = FontWeight.Medium,
-            color = NavyPrimary,
+            color = palette.textPrimary,
             textAlign = TextAlign.Center,
             modifier = Modifier.weight(1f)
         )
@@ -467,7 +465,7 @@ private fun MpptTableRow(
             text = power,
             fontSize = 14.sp,
             fontWeight = FontWeight.Medium,
-            color = NavyPrimary,
+            color = palette.textPrimary,
             textAlign = TextAlign.End,
             modifier = Modifier.weight(1f)
         )
