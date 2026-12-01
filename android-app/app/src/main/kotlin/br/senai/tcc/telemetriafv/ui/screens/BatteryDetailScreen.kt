@@ -163,7 +163,7 @@ fun BatteryDetailScreen(
                         modifier = Modifier.pressableScale(pressedScale = 0.96f, onClick = onOpenSettingsTab)
                     ) {
                         Text(
-                            text = "BAT-AMAROK-${settings.systemVoltage}V${settings.batteryCapacityAh.toInt()}",
+                            text = "Bateria Automotiva ${settings.systemVoltage}V",
                             fontSize = 17.sp,
                             fontWeight = FontWeight.Bold,
                             color = palette.textPrimary,
@@ -177,15 +177,15 @@ fun BatteryDetailScreen(
                         )
                     }
                     Spacer(Modifier.height(16.dp))
-                    Text("Pack", fontSize = 13.sp, color = palette.textMuted)
+                    Text("Capacidade nominal", fontSize = 13.sp, color = palette.textMuted)
                     Text(
-                        text = "1 (${settings.systemVoltage}V · ${PtBrFormat.intOrDash(settings.batteryCapacityAh)}Ah)",
-                        fontSize = 17.sp,
+                        text = "${settings.systemVoltage}V · ${PtBrFormat.intOrDash(settings.batteryCapacityAh)} Ah (${PtBrFormat.dec(settings.totalBatteryKwh, 2)} kWh)",
+                        fontSize = 15.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = palette.textPrimary
                     )
                     Spacer(Modifier.height(16.dp))
-                    Text("Temperatura da célula (NTC)", fontSize = 13.sp, color = palette.textMuted)
+                    Text("Temperatura da bateria", fontSize = 13.sp, color = palette.textMuted)
                     Spacer(Modifier.height(2.dp))
                     val tempTxt = when {
                         !online || reading == null -> "— °C"
@@ -269,7 +269,7 @@ fun BatteryDetailScreen(
                         )
                         Spacer(Modifier.height(4.dp))
                         Text(
-                            text = EnergyAnalytics.estimatedFullChargeText(reading, settings),
+                            text = EnergyAnalytics.estimatedFullChargeText(reading, settings, state.activeWeather),
                             fontSize = 12.sp,
                             color = batArcColor,
                             fontWeight = FontWeight.Medium
@@ -279,7 +279,7 @@ fun BatteryDetailScreen(
                     SocCircularArcGauge(
                         online = online,
                         socPercent = reading?.batterySoc,
-                        subLabelKwh = if (online && remKwh != null) "${PtBrFormat.dec(remKwh, 2)}kWh" else "—",
+                        subLabelKwh = if (online && remKwh != null) "${PtBrFormat.dec(remKwh, 2)} kWh" else "—",
                         arcColor = batArcColor,
                         sizeDp = 114.dp
                     )

@@ -117,7 +117,7 @@ fun IntelligenceScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text("Estimativa para Carga Total (100%)", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
                             Text(
-                                text = EnergyAnalytics.estimatedFullChargeText(reading, settings),
+                                text = EnergyAnalytics.estimatedFullChargeText(reading, settings, weather),
                                 fontSize = 15.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 color = palette.teal
@@ -135,7 +135,7 @@ fun IntelligenceScreen(
                     Spacer(Modifier.height(8.dp))
                     Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
                         Text(
-                            text = "SOC atual: ${if (online && reading != null) "${PtBrFormat.dec(reading.batterySoc, 0)}%" else "—"}",
+                            text = "Carga atual: ${if (online && reading != null) "${PtBrFormat.dec(reading.batterySoc, 0)}%" else "—"}",
                             fontSize = 12.sp,
                             color = palette.textMuted
                         )
@@ -159,8 +159,8 @@ fun IntelligenceScreen(
                         }
                         Spacer(Modifier.width(12.dp))
                         Column {
-                            Text("Desempenho Solar, Clima & MPPT", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
-                            Text("Balanço instantâneo entre teto solar, clima e bateria", fontSize = 12.sp, color = palette.textMuted)
+                            Text("Desempenho Solar e Clima", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+                            Text("Balanço instantâneo entre painel solar, clima e bateria", fontSize = 12.sp, color = palette.textMuted)
                         }
                     }
 
@@ -169,19 +169,19 @@ fun IntelligenceScreen(
                     Spacer(Modifier.height(10.dp))
 
                     IntelMetricRow(
-                        label = "Clima Local (${weather.shortLocationLabel})",
+                        label = "Clima no veículo (${weather.shortLocationLabel})",
                         value = "${PtBrFormat.intOrDash(weather.temperatureC)}°C · ${weather.condition.displayLabel(weather.isDay)}"
                     )
                     IntelMetricRow(
-                        label = "Aproveitamento do Painel (${settings.installedSolarWatts.toInt()} Wp)",
+                        label = "Aproveitamento do painel (${settings.installedSolarWatts.toInt()} Wp)",
                         value = if (solarUtilization != null) "${PtBrFormat.dec(solarUtilization, 1)} %" else "—"
                     )
                     IntelMetricRow(
-                        label = "Eficiência Instantânea MPPT (η)",
+                        label = "Eficiência de conversão MPPT",
                         value = if (effPercent != null) "${PtBrFormat.dec(effPercent, 1)} %" else "Em espera"
                     )
                     IntelMetricRow(
-                        label = "Compensação Térmica NTC (-3 mV/°C/2V)",
+                        label = "Compensação térmica da bateria",
                         value = if (online && reading != null) {
                             val deltaMv = (reading.externalTemp - 25.0) * -3.0 * (settings.systemVoltage / 2.0)
                             "%+.0f mV (${PtBrFormat.dec(reading.externalTemp, 1)} °C)".format(Locale.US, deltaMv)
@@ -203,7 +203,7 @@ fun IntelligenceScreen(
                         Spacer(Modifier.width(12.dp))
                         Column {
                             Text("Proteção da Bateria da Amarok", fontSize = 15.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
-                            Text("Patamares programados via Modbus (0x9000–0x900E)", fontSize = 12.sp, color = palette.textMuted)
+                            Text("Limites operacionais programados na controladora", fontSize = 12.sp, color = palette.textMuted)
                         }
                     }
 
@@ -211,11 +211,11 @@ fun IntelligenceScreen(
                     HorizontalDivider(color = palette.divider)
                     Spacer(Modifier.height(10.dp))
 
-                    IntelMetricRow("Absorção (Boost · 0x9007)", "${PtBrFormat.dec(14.40 * scale, 2)} V")
-                    IntelMetricRow("Flutuação Segura (Float · 0x9008)", "${PtBrFormat.dec(13.60 * scale, 2)} V")
-                    IntelMetricRow("Reconexão Automática Load (LVR · 0x900A)", "${PtBrFormat.dec(12.20 * scale, 2)} V")
-                    IntelMetricRow("Alerta de Subtensão (UVW · 0x900C)", "${PtBrFormat.dec(11.80 * scale, 2)} V")
-                    IntelMetricRow("Corte Protetor de Partida (LVD · 0x900D)", "${PtBrFormat.dec(11.10 * scale, 2)} V")
+                    IntelMetricRow("Tensão de absorção (Boost)", "${PtBrFormat.dec(14.40 * scale, 2)} V")
+                    IntelMetricRow("Tensão de flutuação (Float)", "${PtBrFormat.dec(13.60 * scale, 2)} V")
+                    IntelMetricRow("Reconexão automática de saída", "${PtBrFormat.dec(12.20 * scale, 2)} V")
+                    IntelMetricRow("Alerta de bateria baixa", "${PtBrFormat.dec(11.80 * scale, 2)} V")
+                    IntelMetricRow("Corte de proteção de partida", "${PtBrFormat.dec(11.10 * scale, 2)} V")
                 }
             }
 
@@ -230,15 +230,19 @@ fun IntelligenceScreen(
 
                     val advice = when {
                         !online || reading == null ->
-                            "O veículo está fora de comunicação no momento. Clima local atual em ${weather.shortLocationLabel}: ${weather.condition.displayLabel(weather.isDay)} (${PtBrFormat.intOrDash(weather.temperatureC)}°C). Assim que o ESP32-S3 conectar ao Wi-Fi, as leituras retornarão."
-                        reading.pvVoltage >= 11.5 && reading.pvPower < 1.0 ->
-                            "Tensão solar detectada (${PtBrFormat.dec(reading.pvVoltage, 1)} V) com corrente zero: veículo em área coberta/sombra ou céu encoberto (${weather.cloudCoverPercent}% nuvens). Posicione ao sol direto para iniciar o estágio Boost."
+                            "O veículo está fora de comunicação no momento. Clima atual em ${weather.shortLocationLabel}: ${weather.condition.displayLabel(weather.isDay)} (${PtBrFormat.intOrDash(weather.temperatureC)}°C). Assim que o ESP32-S3 conectar ao Wi-Fi, as leituras retornarão."
+                        reading.pvPower < 1.0 && !weather.isDay ->
+                            "Sem geração solar no momento por estar em período noturno em ${weather.shortLocationLabel}. A bateria segue monitorada e protegida até o amanhecer."
+                        reading.pvPower < 1.0 && weather.cloudCoverPercent < 70 ->
+                            "Sem geração solar no momento (${PtBrFormat.dec(reading.pvPower, 1)} W) apesar do tempo ${weather.condition.displayLabel(true).lowercase(Locale.forLanguageTag("pt-BR"))} em ${weather.shortLocationLabel} (${weather.cloudCoverPercent}% nuvens): o veículo está estacionado em um local coberto ou na sombra. Posicione ao sol para iniciar a recarga."
+                        reading.pvPower < 1.0 ->
+                            "Sem geração solar ativa (${PtBrFormat.dec(reading.pvPower, 1)} W): o veículo está em um local coberto ou sob céu ${weather.condition.displayLabel(weather.isDay).lowercase(Locale.forLanguageTag("pt-BR"))} (${weather.cloudCoverPercent}% nuvens) em ${weather.shortLocationLabel}."
                         reading.batteryVoltage < 12.0 * scale ->
-                            "Atenção: tensão da bateria abaixo de ${PtBrFormat.dec(12.0 * scale, 1)} V. Evite cargas auxiliares prolongadas com o motor desligado até recuperar acima de ${PtBrFormat.dec(12.6 * scale, 1)} V."
+                            "Atenção: tensão atual da bateria abaixo de ${PtBrFormat.dec(12.0 * scale, 1)} V. Evite cargas auxiliares prolongadas com o motor desligado até recuperar acima de ${PtBrFormat.dec(12.6 * scale, 1)} V."
                         reading.pvPower >= 15.0 ->
-                            "Geração solar ativa (${PtBrFormat.dec(reading.pvPower, 1)} W)! A controladora está recarregando a bateria da Amarok pelos cabos duplos e preservando a reserva de partida."
+                            "Geração solar ativa (${PtBrFormat.dec(reading.pvPower, 1)} W)! A controladora está recarregando a bateria da Amarok e preservando a reserva de partida."
                         else ->
-                            "Sistema estabilizado e protegido. Saída Load ativa mantendo a telemetria ESP32-S3 em monitoramento contínuo."
+                            "Sistema estabilizado e protegido. Saída auxiliar ativa mantendo a telemetria ESP32-S3 em monitoramento contínuo."
                     }
 
                     Text(text = advice, fontSize = 13.sp, lineHeight = 19.sp, color = palette.textPrimary)

@@ -205,10 +205,12 @@ private fun samplePreviewState(
     weather: LocalWeather = LocalWeather(
         condition = WeatherCondition.CLEAR,
         wmoCode = 0,
-        temperatureC = 26.0,
-        cloudCoverPercent = 8,
-        cityName = "Joinville",
-        regionCode = "SC",
+        temperatureC = 28.0,
+        cloudCoverPercent = 5,
+        cityName = "Araraquara",
+        regionCode = "SP",
+        latitude = -21.7946,
+        longitude = -48.1756,
         isDay = true,
         isLiveFetched = true
     ),
@@ -283,6 +285,48 @@ fun OverviewSunnyPreview() {
     }
 }
 
+@Preview(showBackground = true, widthDp = 390, heightDp = 1520)
+@Composable
+fun OverviewFullScrollLabelsPreview() {
+    val st = samplePreviewState(pvPower = 185.0, soc = 92.0)
+    TelemetriaFVTheme(themeMode = st.repo.themeMode) {
+        TelemetriaAppContent(
+            state = st,
+            onSelectTab = {}, onOpenSolar = {}, onOpenBattery = {}, onBack = {},
+            onRefresh = {}, onSelectPeriod = {}, onSaveSettings = {},
+            onSetCustomBackend = {}, onSetLocalBridge = {}, onUpdateSimulator = {}
+        )
+    }
+}
+
+@Preview(showBackground = true, widthDp = 390, heightDp = 844)
+@Composable
+fun OverviewSunnyCoveredPreview() {
+    val st = samplePreviewState(
+        pvPower = 0.0,
+        batteryPower = 0.0,
+        soc = 76.0,
+        weather = LocalWeather(
+            condition = WeatherCondition.CLEAR,
+            wmoCode = 0,
+            temperatureC = 29.0,
+            cloudCoverPercent = 5,
+            cityName = "Araraquara",
+            regionCode = "SP",
+            isDay = true,
+            isLiveFetched = true
+        )
+    )
+    TelemetriaFVTheme(themeMode = st.repo.themeMode) {
+        TelemetriaAppContent(
+            state = st,
+            onSelectTab = {}, onOpenSolar = {}, onOpenBattery = {}, onBack = {},
+            onRefresh = {}, onSelectPeriod = {}, onSaveSettings = {},
+            onSetCustomBackend = {}, onSetLocalBridge = {}, onUpdateSimulator = {}
+        )
+    }
+}
+
 @Preview(showBackground = true, widthDp = 390, heightDp = 844)
 @Composable
 fun OverviewThunderstormPreview() {
@@ -297,8 +341,8 @@ fun OverviewThunderstormPreview() {
             cloudCoverPercent = 100,
             precipitationMm = 12.4,
             windSpeedKmh = 36.0,
-            cityName = "Joinville",
-            regionCode = "SC",
+            cityName = "Araraquara",
+            regionCode = "SP",
             isDay = true,
             isLiveFetched = true
         )
@@ -327,8 +371,8 @@ fun OverviewDarkThemeRainPreview() {
             cloudCoverPercent = 98,
             precipitationMm = 4.2,
             windSpeedKmh = 22.0,
-            cityName = "Curitiba",
-            regionCode = "PR",
+            cityName = "Araraquara",
+            regionCode = "SP",
             isDay = false,
             isLiveFetched = true
         ),
@@ -356,7 +400,7 @@ fun OverviewOvercastCoveredPreview() {
             wmoCode = 3,
             temperatureC = 21.0,
             cloudCoverPercent = 100,
-            cityName = "São Paulo",
+            cityName = "Araraquara",
             regionCode = "SP",
             isDay = true,
             isLiveFetched = true

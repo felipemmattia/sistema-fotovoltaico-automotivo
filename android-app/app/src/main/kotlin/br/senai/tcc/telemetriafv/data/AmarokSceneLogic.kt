@@ -24,7 +24,6 @@ data class CableFlowMetrics(
     val powerNorm: Float,
     val targetParticleCount: Int,
     val baseSpeedPxPerSec: Float,
-    val sheenSpeedPerSec: Float,
     val conduitAlpha: Float
 )
 
@@ -92,7 +91,6 @@ object AmarokSceneLogic {
                 powerNorm = 0f,
                 targetParticleCount = 0,
                 baseSpeedPxPerSec = 0f,
-                sheenSpeedPerSec = 0f,
                 conduitAlpha = 0.38f
             )
         }
@@ -106,7 +104,6 @@ object AmarokSceneLogic {
 
         val targetParticles = (8f + powerNorm * 20f).roundToInt()
         val baseSpeed = 24f + powerNorm * 120f
-        val sheenSpeed = 0.45f + powerNorm * 1.25f
 
         return CableFlowMetrics(
             hasCurrent = true,
@@ -115,7 +112,6 @@ object AmarokSceneLogic {
             powerNorm = powerNorm,
             targetParticleCount = targetParticles,
             baseSpeedPxPerSec = baseSpeed,
-            sheenSpeedPerSec = sheenSpeed,
             conduitAlpha = (0.84f + 0.12f * powerNorm).coerceIn(0.84f, 0.96f)
         )
     }
@@ -190,12 +186,13 @@ object AmarokSceneLogic {
         )
     }
 
-    private fun weatherMinCloudFactor(weather: LocalWeather): Float {
+    private fun weatherCloudFactor(weather: LocalWeather?): Float {
+        if (weather == null) return 0f
         val rawCloud = (weather.cloudCoverPercent.coerceIn(0, 100) / 100f)
         return when (weather.condition) {
-            // Céu limpo (< 20% nuvens): sem nuvens residuais sobre o sol!
-            WeatherCondition.CLEAR -> if (weather.cloudCoverPercent < 20) 0f else rawCloud.coerceAtMost(0.22f)
-            WeatherCondition.MOSTLY_CLEAR -> max(0.28f, rawCloud)
+            // Céu limpo / Ensolarado: zero nuvens sobre a Amarok (100% coerente com o badge de clima, mesmo em garagem coberta)
+            WeatherCondition.CLEAR -> 0f
+            WeatherCondition.MOSTLY_CLEAR -> max(0.26f, rawCloud).coerceAtMost(0.48f)
             WeatherCondition.PARTLY_CLOUDY -> max(0.56f, rawCloud)
             WeatherCondition.FOG -> max(0.84f, rawCloud)
             WeatherCondition.DRIZZLE -> max(0.90f, rawCloud)
@@ -212,9 +209,9 @@ object AmarokSceneLogic {
             WeatherCondition.CLEAR -> 0.0f
             WeatherCondition.MOSTLY_CLEAR -> 0.22f
             WeatherCondition.PARTLY_CLOUDY -> 0.46f
-            WeatherCondition.FOG -> 0.60f
+            WeatherCondition.FOG -> 0.62f
             WeatherCondition.SNOW -> 0.68f
-            WeatherCondition.OVERCAST -> 0.78f
+            WeatherCondition.OVERCAST -> 0.80f
             WeatherCondition.DRIZZLE -> 0.82f
             WeatherCondition.RAIN -> 0.88f
             WeatherCondition.HEAVY_RAIN -> 0.95f
@@ -223,7 +220,9 @@ object AmarokSceneLogic {
     }
 
     /**
-     * Calcula todas as métricas reativas da cena da Amarok a partir da leitura atual e do clima local.
+     * Calcula todas as métricas reativas da cena da Amarok:
+     * - Nuvens, escurecimento, chuva e trovoada reagem exclusivamente ao clima meteorológico do local do veículo;
+     * - Reflexo na placa solar e velocidade das partículas nos cabos reagem à geração/corrente real medida.
      */
     fun computeSceneMetrics(
         online: Boolean,
@@ -243,26 +242,12 @@ object AmarokSceneLogic {
 
         val genRatio = if (!online) 0f else (pvPower / safeNominalWp).coerceIn(0.0, 1.0).toFloat()
 
-        // Nuvens reativas tanto à geração do veículo (local coberto/sombra) quanto ao clima local real
-        val telemetryCloudFactor = if (!online) {
-            0.88f
-        } else {
-            ((0.75f - genRatio) / 0.75f).coerceIn(0f, 1f)
-        }
-
-        val cloudFactor = when {
-            weather == null -> telemetryCloudFactor
-            online -> max(telemetryCloudFactor, weatherMinCloudFactor(weather))
-            weather.isLiveFetched -> weatherMinCloudFactor(weather)
-            else -> telemetryCloudFactor
-        }.coerceIn(0f, 1f)
-
-        // Escurecimento acentuado das nuvens quando em local 100% coberto (0 W) ou clima nublado/chuvoso/tempestade
-        val coverageDarkness = (cloudFactor * 0.75f).coerceIn(0f, 0.75f)
+        // Nuvens e tom de escuridão reativos APENAS ao clima meteorológico do local do veículo
+        val cloudFactor = weatherCloudFactor(weather)
         val cloudDarkness = if (cloudFactor <= 0.02f) {
             0f
         } else {
-            max(coverageDarkness, weatherDarknessFloor(weather)).coerceIn(0.24f, 1f)
+            weatherDarknessFloor(weather).coerceIn(0.20f, 1f)
         }
 
         val rainIntensity = when (weather?.condition) {

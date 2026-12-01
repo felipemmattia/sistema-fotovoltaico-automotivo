@@ -3,5 +3,9 @@
   "system_voltage": 12,
   "battery_capacity_ah": 80,
   "solar_kwp": 0.2,
-  "updated_at": "2026-11-21T20:09:52.287Z"
+  "vehicle_city": "Araraquara",
+  "vehicle_region": "SP",
+  "vehicle_lat": -21.7946,
+  "vehicle_lon": -48.1756,
+  "updated_at": "2026-12-01T21:55:00.000Z"
 }

@@ -122,7 +122,7 @@ fun DevicesScreen(
                         }
                         Spacer(Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Painel FV", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("Painel Solar", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             Text("${PtBrFormat.intOrDash(settings.installedSolarWatts)} Wp", fontSize = 12.sp, color = palette.textMuted, maxLines = 1)
                         }
                         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = palette.textMuted)
@@ -170,13 +170,13 @@ fun DevicesScreen(
                     HorizontalDivider(color = palette.divider)
                     Spacer(Modifier.height(10.dp))
 
-                    DeviceKeyValRow("Tensão / Corrente FV (0x3100–01)", if (online && reading != null) "${PtBrFormat.dec(reading.pvVoltage, 2)} V · ${PtBrFormat.dec(reading.pvCurrent, 2)} A" else "—")
-                    DeviceKeyValRow("Potência FV / Pico (0x3102)", if (online && reading != null) "${PtBrFormat.dec(reading.pvPower, 1)} W (Pico ${PtBrFormat.dec(reading.peakPvPower, 1)} W)" else "—")
-                    DeviceKeyValRow("Bateria Carga (0x3104–06)", if (online && reading != null) "${PtBrFormat.dec(reading.batteryVoltage, 2)} V · ${PtBrFormat.dec(reading.batteryCurrent, 2)} A · ${PtBrFormat.dec(reading.batteryPower, 1)} W" else "—")
-                    DeviceKeyValRow("Estado de Carga SOC (0x311A)", if (online && reading != null) "${PtBrFormat.dec(reading.batterySoc, 0)} %" else "—")
-                    DeviceKeyValRow("Sonda Térmica NTC (0x3110)", if (online && reading != null) "${PtBrFormat.dec(reading.externalTemp, 1)} °C" else "—")
-                    DeviceKeyValRow("Estágio MPPT (0x3201 D3..D2)", if (online && reading != null) (reading.chargingStage ?: "Em espera") else "—")
-                    DeviceKeyValRow("Energia Hoje / Total (0x330C/12)", if (online && reading != null) "${PtBrFormat.dec(reading.energyToday, 2)} / ${PtBrFormat.dec(reading.energyTotal, 2)} kWh" else "—")
+                    DeviceKeyValRow("Painel solar (tensão / corrente)", if (online && reading != null) "${PtBrFormat.dec(reading.pvVoltage, 2)} V · ${PtBrFormat.dec(reading.pvCurrent, 2)} A" else "—")
+                    DeviceKeyValRow("Potência gerada / pico hoje", if (online && reading != null) "${PtBrFormat.dec(reading.pvPower, 1)} W (Pico ${PtBrFormat.dec(reading.peakPvPower, 1)} W)" else "—")
+                    DeviceKeyValRow("Bateria (tensão / corrente / pot.)", if (online && reading != null) "${PtBrFormat.dec(reading.batteryVoltage, 2)} V · ${PtBrFormat.dec(reading.batteryCurrent, 2)} A · ${PtBrFormat.dec(reading.batteryPower, 1)} W" else "—")
+                    DeviceKeyValRow("Carga da bateria (SOC)", if (online && reading != null) "${PtBrFormat.dec(reading.batterySoc, 0)} %" else "—")
+                    DeviceKeyValRow("Temperatura da bateria (NTC)", if (online && reading != null) "${PtBrFormat.dec(reading.externalTemp, 1)} °C" else "—")
+                    DeviceKeyValRow("Estágio de carregamento", if (online && reading != null) (reading.chargingStage ?: "Em espera") else "—")
+                    DeviceKeyValRow("Energia gerada (hoje / total)", if (online && reading != null) "${PtBrFormat.dec(reading.energyToday, 2)} / ${PtBrFormat.dec(reading.energyTotal, 2)} kWh" else "—")
                 }
             }
 
@@ -261,10 +261,17 @@ fun DevicesScreen(
                         "$rssiVal dBm · $qual"
                     } else "—"
 
-                    DeviceKeyValRow("Sinal Wi-Fi & Cadência", rssiText)
-                    DeviceKeyValRow("Via de Recepção (Uplink)", if (online && reading != null) reading.uplinkVia else "—")
-                    DeviceKeyValRow("WebSocket Tempo Real (WSS)", if (state.repo.wsConnected) "Conectado" else "Reconectando / HTTP Poll")
-                    DeviceKeyValRow("Último Pacote Recebido", state.repo.secondsSinceLastPacket?.let { "há ${it}s (timeout 180s)" } ?: "—")
+                    val uplinkLabel = when (reading?.uplinkVia) {
+                        "direct" -> "Direto (Wi-Fi)"
+                        "local_esp32_bridge" -> "Ponte Wi-Fi local"
+                        "bench_simulator" -> "Simulador de bancada"
+                        "mesh" -> "Rede Mesh P2P"
+                        else -> reading?.uplinkVia ?: "—"
+                    }
+                    DeviceKeyValRow("Sinal Wi-Fi e cadência", rssiText)
+                    DeviceKeyValRow("Modo de comunicação", if (online && reading != null) uplinkLabel else "—")
+                    DeviceKeyValRow("Conexão em tempo real (WSS)", if (state.repo.wsConnected) "Conectado" else "Sincronizando via HTTP")
+                    DeviceKeyValRow("Última leitura recebida", state.repo.secondsSinceLastPacket?.let { "há ${it}s" } ?: "—")
 
                     Spacer(Modifier.height(8.dp))
                     Row(

@@ -9,9 +9,11 @@ import br.senai.tcc.telemetriafv.data.LocalWeather
 import br.senai.tcc.telemetriafv.data.ModbusDiagnosticsDecoder
 import br.senai.tcc.telemetriafv.data.RepositorySnapshot
 import br.senai.tcc.telemetriafv.data.TelemetryReading
+import br.senai.tcc.telemetriafv.data.GeocodeCandidate
 import br.senai.tcc.telemetriafv.data.VehicleSettings
 import br.senai.tcc.telemetriafv.data.WeatherCodeMapper
 import br.senai.tcc.telemetriafv.data.WeatherCondition
+import br.senai.tcc.telemetriafv.data.WeatherLocationParser
 import br.senai.tcc.telemetriafv.ui.AppUiState
 import br.senai.tcc.telemetriafv.ui.BenchSimulatorState
 import br.senai.tcc.telemetriafv.ui.SimulatedWeatherPreset
@@ -143,6 +145,8 @@ class TelemetryAnalyticsTest {
 
     @Test
     fun sceneMetrics_scalesBatteryLevelCloudsAndSolarReflectionCorrectly() {
+        val sunnyWeather = LocalWeather(condition = WeatherCondition.CLEAR, cloudCoverPercent = 5)
+        val overcastWeather = LocalWeather(condition = WeatherCondition.OVERCAST, cloudCoverPercent = 100)
         val sunnyReading = TelemetryReading(
             online = true,
             pvVoltage = 30.2,
@@ -153,7 +157,7 @@ class TelemetryAnalyticsTest {
             batteryPower = 0.0,
             batterySoc = 64.5
         )
-        val sunny = AmarokSceneLogic.computeSceneMetrics(true, sunnyReading, 200.0)
+        val sunny = AmarokSceneLogic.computeSceneMetrics(true, sunnyReading, 200.0, sunnyWeather)
         assertEquals(0.645f, sunny.batteryFillFraction, 0.001f)
         assertEquals(0f, sunny.cloudFactor, 0.001f)
         assertTrue(sunny.solarReflectionIntensity > 0.85f)
@@ -161,16 +165,23 @@ class TelemetryAnalyticsTest {
         assertFalse(sunny.pvCableFlow.isTranslucent)
         assertTrue(sunny.batteryCableFlow.isTranslucent)
 
-        val cloudyReading = sunnyReading.copy(pvPower = 0.0, pvCurrent = 0.0, batterySoc = 105.0)
-        val cloudy = AmarokSceneLogic.computeSceneMetrics(true, cloudyReading, 200.0)
-        assertEquals(1.0f, cloudy.batteryFillFraction, 0.001f)
-        assertEquals(1.0f, cloudy.cloudFactor, 0.001f)
-        assertEquals(0f, cloudy.solarReflectionIntensity, 0.001f)
-        assertTrue(cloudy.pvCableFlow.isTranslucent)
+        // Covered garage on a sunny day: 0 W solar reflection, translucent cables, AND 0% clouds (coherent with sunny weather!)
+        val coveredOnSunnyDay = sunnyReading.copy(pvPower = 0.0, pvCurrent = 0.0, batterySoc = 105.0)
+        val coveredSunnyMetrics = AmarokSceneLogic.computeSceneMetrics(true, coveredOnSunnyDay, 200.0, sunnyWeather)
+        assertEquals(1.0f, coveredSunnyMetrics.batteryFillFraction, 0.001f)
+        assertEquals(0f, coveredSunnyMetrics.cloudFactor, 0.001f)
+        assertEquals(0f, coveredSunnyMetrics.cloudDarkness, 0.001f)
+        assertEquals(0f, coveredSunnyMetrics.solarReflectionIntensity, 0.001f)
+        assertTrue(coveredSunnyMetrics.pvCableFlow.isTranslucent)
+
+        // Overcast weather: dense dark clouds appear regardless of PV generation
+        val cloudy = AmarokSceneLogic.computeSceneMetrics(true, coveredOnSunnyDay, 200.0, overcastWeather)
+        assertTrue(cloudy.cloudFactor >= 0.95f)
+        assertTrue(cloudy.cloudDarkness >= 0.78f)
 
         // NaN / negative boundary safety
         val malformed = sunnyReading.copy(pvPower = Double.NaN, batteryCurrent = -3.0, batterySoc = -15.0)
-        val safeMetrics = AmarokSceneLogic.computeSceneMetrics(true, malformed, Double.NaN)
+        val safeMetrics = AmarokSceneLogic.computeSceneMetrics(true, malformed, Double.NaN, null)
         assertEquals(0f, safeMetrics.batteryFillFraction, 0.001f)
         assertEquals(0f, safeMetrics.solarReflectionIntensity, 0.001f)
     }
@@ -266,14 +277,14 @@ class TelemetryAnalyticsTest {
             batterySoc = 99.0
         )
         assertEquals("Bateria em espera", EnergyAnalytics.batteryStateTitle(standbyReading))
-        assertEquals("Em espera solar (sem geração ativa)", EnergyAnalytics.estimatedFullChargeText(standbyReading, settings))
+        assertEquals("Bateria em espera (sem corrente de recarga)", EnergyAnalytics.estimatedFullChargeText(standbyReading, settings))
 
         // Simulator at 450 Wp (0.45 kWp) reaches 100% clear sky & high reflection without 220 W cap
         val simUi = AppUiState(
             repo = RepositorySnapshot(online = true, settings = settings),
             simulator = BenchSimulatorState(enabled = true, simulatedPvWatts = 420f, simulatedSocPercent = 80f)
         )
-        val metrics = AmarokSceneLogic.computeSceneMetrics(true, simUi.activeReading, settings.installedSolarWatts)
+        val metrics = AmarokSceneLogic.computeSceneMetrics(true, simUi.activeReading, settings.installedSolarWatts, simUi.activeWeather)
         assertEquals(0f, metrics.cloudFactor, 0.001f)
         assertTrue(metrics.solarReflectionIntensity > 0.90f)
     }
@@ -294,7 +305,10 @@ class TelemetryAnalyticsTest {
     }
 
     @Test
-    fun weatherReactiveScene_darkensCloudsWhenCoveredOrStormyAndActivatesPrecipitation() {
+    fun weatherReactiveScene_reactsStrictlyToWeatherWhileExplainingCoveredSpot() {
+        val settings = VehicleSettings()
+        assertEquals("Araraquara, SP", settings.vehicleLocationLabel)
+
         val zeroPvReading = TelemetryReading(
             online = true,
             pvVoltage = 12.2,
@@ -305,28 +319,33 @@ class TelemetryAnalyticsTest {
             batteryPower = 0.0,
             batterySoc = 75.0
         )
-        val clearOutdoor = LocalWeather(
+        val clearAraraquara = LocalWeather(
             condition = WeatherCondition.CLEAR,
             wmoCode = 0,
-            temperatureC = 27.0,
+            temperatureC = 28.0,
             cloudCoverPercent = 5,
-            cityName = "Joinville",
-            regionCode = "SC",
+            cityName = "Araraquara",
+            regionCode = "SP",
             isDay = true,
             isLiveFetched = true
         )
-        assertEquals("Joinville, SC", clearOutdoor.shortLocationLabel)
+        assertEquals("Araraquara, SP", clearAraraquara.shortLocationLabel)
 
-        // Even when outdoor weather is clear, a vehicle in a 100% covered spot (0 W) gets dense, dark clouds!
-        val coveredMetrics = AmarokSceneLogic.computeSceneMetrics(true, zeroPvReading, 200.0, clearOutdoor)
-        assertEquals(1.0f, coveredMetrics.cloudFactor, 0.001f)
-        assertTrue("Expected prominent dark clouds (>= 0.72) when covered, got ${coveredMetrics.cloudDarkness}", coveredMetrics.cloudDarkness >= 0.72f)
+        // Outdoor weather is sunny (CLEAR) while Amarok is in a covered spot (0 W):
+        // Sky MUST stay clear (0% clouds) to match weather badge, while textual ETA explains covered spot!
+        val coveredSunnyMetrics = AmarokSceneLogic.computeSceneMetrics(true, zeroPvReading, 200.0, clearAraraquara)
+        assertEquals(0.0f, coveredSunnyMetrics.cloudFactor, 0.001f)
+        assertEquals(0.0f, coveredSunnyMetrics.cloudDarkness, 0.001f)
+        assertEquals(
+            "Sem geração (veículo em local coberto ou sombra)",
+            EnergyAnalytics.estimatedFullChargeText(zeroPvReading, settings, clearAraraquara)
+        )
 
         // Partly cloudy -> moderate darkness; Overcast -> darker; Rain -> darker; Thunderstorm -> max darkness (1.0) + rain + thunder
-        val partlyWeather = clearOutdoor.copy(condition = WeatherCondition.PARTLY_CLOUDY, cloudCoverPercent = 55)
-        val overcastWeather = clearOutdoor.copy(condition = WeatherCondition.OVERCAST, cloudCoverPercent = 100)
-        val rainWeather = clearOutdoor.copy(condition = WeatherCondition.RAIN, cloudCoverPercent = 98, precipitationMm = 4.0)
-        val stormWeather = clearOutdoor.copy(condition = WeatherCondition.THUNDERSTORM, cloudCoverPercent = 100, precipitationMm = 15.0, windSpeedKmh = 40.0)
+        val partlyWeather = clearAraraquara.copy(condition = WeatherCondition.PARTLY_CLOUDY, cloudCoverPercent = 55)
+        val overcastWeather = clearAraraquara.copy(condition = WeatherCondition.OVERCAST, cloudCoverPercent = 100)
+        val rainWeather = clearAraraquara.copy(condition = WeatherCondition.RAIN, cloudCoverPercent = 98, precipitationMm = 4.0)
+        val stormWeather = clearAraraquara.copy(condition = WeatherCondition.THUNDERSTORM, cloudCoverPercent = 100, precipitationMm = 15.0, windSpeedKmh = 40.0)
 
         val highPvReading = zeroPvReading.copy(pvPower = 185.0, pvCurrent = 6.1, pvVoltage = 30.3)
         val partlyMetrics = AmarokSceneLogic.computeSceneMetrics(true, highPvReading, 200.0, partlyWeather)
@@ -345,26 +364,109 @@ class TelemetryAnalyticsTest {
     }
 
     @Test
-    fun twinBatteryCables_matchDualPvCableCoherenceWithoutCrossing() {
-        assertEquals(2, listOf(CABLE_PV_INNER_RAW, CABLE_PV_OUTER_RAW).size)
-        assertEquals(2, listOf(CABLE_BAT_INNER_RAW, CABLE_BAT_OUTER_RAW).size)
+    fun weatherLocationParser_parsesBrazilianCityFormatsAndResolvesAraraquara() {
+        assertEquals("Araraquara, SP", LocalWeather().shortLocationLabel)
 
+        val p1 = WeatherLocationParser.parseCityInput("Araraquara, SP")
+        assertEquals("Araraquara", p1.cityQuery)
+        assertEquals("SP", p1.stateCodeHint)
+
+        val p2 = WeatherLocationParser.parseCityInput("Araraquara - SP")
+        assertEquals("Araraquara", p2.cityQuery)
+        assertEquals("SP", p2.stateCodeHint)
+
+        val p3 = WeatherLocationParser.parseCityInput("São Carlos/SP")
+        assertEquals("São Carlos", p3.cityQuery)
+        assertEquals("SP", p3.stateCodeHint)
+
+        val p4 = WeatherLocationParser.parseCityInput("Araraquara SP")
+        assertEquals("Araraquara", p4.cityQuery)
+        assertEquals("SP", p4.stateCodeHint)
+
+        val pEmpty = WeatherLocationParser.parseCityInput("   ")
+        assertEquals("Araraquara", pEmpty.cityQuery)
+        assertEquals("SP", pEmpty.stateCodeHint)
+
+        val preset = WeatherLocationParser.lookupKnownPreset(p1)
+        assertNotNull(preset)
+        assertEquals("Araraquara", preset!!.city)
+        assertEquals("SP", preset.region)
+        assertEquals(-21.7946, preset.lat, 0.02)
+        assertEquals(-48.1756, preset.lon, 0.02)
+
+        val mockCandidates = listOf(
+            GeocodeCandidate(name = "Araraquara", admin1 = "Minas Gerais", countryCode = "BR", lat = -19.0, lon = -44.0),
+            GeocodeCandidate(name = "Araraquara", admin1 = "São Paulo", countryCode = "BR", lat = -21.7946, lon = -48.1756)
+        )
+        val best = WeatherLocationParser.selectBestGeocodeCandidate(mockCandidates, "SP")
+        assertNotNull(best)
+        assertEquals("Araraquara", best!!.city)
+        assertEquals("SP", best.region)
+        assertEquals(-21.7946, best.lat, 0.001)
+    }
+
+    private fun ccw(a: Offset, b: Offset, c: Offset): Float =
+        (b.x - a.x) * (c.y - a.y) - (b.y - a.y) * (c.x - a.x)
+
+    private fun segmentsIntersect(a: Offset, b: Offset, c: Offset, d: Offset): Boolean {
+        val d1 = ccw(a, b, c)
+        val d2 = ccw(a, b, d)
+        val d3 = ccw(c, d, a)
+        val d4 = ccw(c, d, b)
+        return ((d1 > 0f && d2 < 0f) || (d1 < 0f && d2 > 0f)) &&
+            ((d3 > 0f && d4 < 0f) || (d3 < 0f && d4 > 0f))
+    }
+
+    private fun pointToSegmentDist(p: Offset, a: Offset, b: Offset): Float {
+        val dx = b.x - a.x
+        val dy = b.y - a.y
+        val lenSq = dx * dx + dy * dy
+        if (lenSq <= 1e-6f) return sqrt((p.x - a.x) * (p.x - a.x) + (p.y - a.y) * (p.y - a.y))
+        val t = (((p.x - a.x) * dx + (p.y - a.y) * dy) / lenSq).coerceIn(0f, 1f)
+        val projX = a.x + t * dx
+        val projY = a.y + t * dy
+        return sqrt((p.x - projX) * (p.x - projX) + (p.y - projY) * (p.y - projY))
+    }
+
+    @Test
+    fun twinBatteryCables_areStrictlyParallelAndNeverIntersectOnAnyCurve() {
         val batInner = PrecomputedCablePath(CABLE_BAT_INNER_RAW)
         val batOuter = PrecomputedCablePath(CABLE_BAT_OUTER_RAW)
+        val pvInner = PrecomputedCablePath(CABLE_PV_INNER_RAW)
+        val pvOuter = PrecomputedCablePath(CABLE_PV_OUTER_RAW)
 
-        // Start at MPPT bottom left terminals (356..366) and end on Battery +/- posts (116..128)
-        assertTrue(CABLE_BAT_INNER_RAW.first().x in 362f..367f)
-        assertTrue(CABLE_BAT_OUTER_RAW.first().x in 356f..361f)
-        assertTrue(CABLE_BAT_INNER_RAW.last().x in 122f..128f)
-        assertTrue(CABLE_BAT_OUTER_RAW.last().x in 116f..121f)
+        // Left terminal (358.5) stays on inner/upper track; right terminal (364.5) stays on outer/lower track
+        assertTrue(CABLE_BAT_INNER_RAW.first().x < CABLE_BAT_OUTER_RAW.first().x)
+        assertTrue(CABLE_BAT_INNER_RAW.last().y < CABLE_BAT_OUTER_RAW.last().y)
 
-        // Sample 25 stations along both paths: wires must stay parallel (distance 3.5..10.5 px) and never cross/collapse
-        for (step in 0..24) {
-            val frac = step / 24f
-            val (pIn, _) = batInner.sampleAtDistance(frac * batInner.totalLength)
-            val (pOut, _) = batOuter.sampleAtDistance(frac * batOuter.totalLength)
-            val dist = sqrt((pIn.x - pOut.x) * (pIn.x - pOut.x) + (pIn.y - pOut.y) * (pIn.y - pOut.y))
-            assertTrue("Expected parallel twin battery cables at frac=$frac, got dist=$dist", dist in 3.5f..11.5f)
+        // 1. Zero segment intersections across ALL smoothed segments of Battery and PV cable pairs!
+        for (i in 0 until batInner.points.lastIndex) {
+            for (j in 0 until batOuter.points.lastIndex) {
+                assertFalse(
+                    "Battery cables crossed at inner seg $i and outer seg $j!",
+                    segmentsIntersect(batInner.points[i], batInner.points[i + 1], batOuter.points[j], batOuter.points[j + 1])
+                )
+            }
+        }
+        for (i in 0 until pvInner.points.lastIndex) {
+            for (j in 0 until pvOuter.points.lastIndex) {
+                assertFalse(
+                    "PV cables crossed at inner seg $i and outer seg $j!",
+                    segmentsIntersect(pvInner.points[i], pvInner.points[i + 1], pvOuter.points[j], pvOuter.points[j + 1])
+                )
+            }
+        }
+
+        // 2. Sample 120 points along batInner (including the tight controller exit curve): perpendicular clearance to batOuter is strictly 4.6..7.2 px!
+        for (step in 0..120) {
+            val s = (step / 120f) * batInner.totalLength
+            val (pIn, _) = batInner.sampleAtDistance(s)
+            var minDist = Float.MAX_VALUE
+            for (j in 0 until batOuter.points.lastIndex) {
+                val d = pointToSegmentDist(pIn, batOuter.points[j], batOuter.points[j + 1])
+                if (d < minDist) minDist = d
+            }
+            assertTrue("Battery cables lost parallel spacing at s=$s: minDist=$minDist", minDist in 4.6f..7.2f)
         }
     }
 
@@ -391,9 +493,9 @@ class TelemetryAnalyticsTest {
 
     @Test
     fun edgeCases_weatherBoundariesNightModeAndCablePathExtremesAreSafe() {
-        // Empty / blank city & region fallback
+        // Empty / blank city & region fallback defaults to vehicle city (Araraquara, SP)
         val emptyCity = LocalWeather(cityName = "  ", regionCode = "")
-        assertEquals("Clima local", emptyCity.shortLocationLabel)
+        assertEquals("Araraquara, SP", emptyCity.shortLocationLabel)
 
         // Night + fog + extreme wind clamping
         val nightFog = LocalWeather(

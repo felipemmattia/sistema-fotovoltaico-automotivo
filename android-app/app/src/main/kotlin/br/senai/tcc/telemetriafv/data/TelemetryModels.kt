@@ -2,6 +2,7 @@ package br.senai.tcc.telemetriafv.data
 
 import org.json.JSONArray
 import org.json.JSONObject
+import java.text.Normalizer
 import java.text.NumberFormat
 import java.time.Instant
 import java.time.ZoneId
@@ -9,6 +10,11 @@ import java.time.format.DateTimeFormatter
 import java.util.Locale
 import kotlin.math.max
 import kotlin.math.roundToInt
+
+const val DEFAULT_VEHICLE_CITY = "Araraquara"
+const val DEFAULT_VEHICLE_REGION = "SP"
+const val DEFAULT_VEHICLE_LAT = -21.7946
+const val DEFAULT_VEHICLE_LON = -48.1756
 
 enum class HistoryPeriod(val queryKey: String, val labelPt: String) {
     HOURS("hours", "24 horas (1 min)"),
@@ -37,27 +43,211 @@ enum class WeatherCondition(
 data class LocalWeather(
     val condition: WeatherCondition = WeatherCondition.CLEAR,
     val wmoCode: Int = 0,
-    val temperatureC: Double = 24.0,
+    val temperatureC: Double = 26.0,
     val apparentTempC: Double? = null,
-    val cloudCoverPercent: Int = 15,
+    val cloudCoverPercent: Int = 10,
     val precipitationMm: Double = 0.0,
     val windSpeedKmh: Double = 8.0,
-    val humidityPercent: Int = 62,
+    val humidityPercent: Int = 55,
     val isDay: Boolean = true,
-    val cityName: String = "Clima local",
-    val regionCode: String = "",
-    val latitude: Double = -23.5505,
-    val longitude: Double = -46.6333,
+    val cityName: String = DEFAULT_VEHICLE_CITY,
+    val regionCode: String = DEFAULT_VEHICLE_REGION,
+    val latitude: Double = DEFAULT_VEHICLE_LAT,
+    val longitude: Double = DEFAULT_VEHICLE_LON,
     val updatedEpochSec: Long = 0L,
     val isLiveFetched: Boolean = false
 ) {
     val shortLocationLabel: String
         get() = when {
-            cityName.isBlank() -> "Clima local"
+            cityName.isBlank() -> "$DEFAULT_VEHICLE_CITY, $DEFAULT_VEHICLE_REGION"
             regionCode.isNotBlank() && !cityName.contains(regionCode, ignoreCase = true) && regionCode.length <= 3 ->
                 "$cityName, $regionCode"
             else -> cityName
         }
+}
+
+data class ParsedCityQuery(
+    val cityQuery: String,
+    val stateCodeHint: String = ""
+)
+
+data class GeocodeCandidate(
+    val name: String,
+    val admin1: String = "",
+    val countryCode: String = "",
+    val lat: Double,
+    val lon: Double
+)
+
+data class ResolvedGeoLocation(
+    val city: String,
+    val region: String,
+    val lat: Double,
+    val lon: Double
+)
+
+object WeatherLocationParser {
+    private val VALID_BR_UFS = setOf(
+        "AC", "AL", "AP", "AM", "BA", "CE", "DF", "ES", "GO",
+        "MA", "MT", "MS", "MG", "PA", "PB", "PR", "PE", "PI",
+        "RJ", "RN", "RS", "RO", "RR", "SC", "SP", "SE", "TO"
+    )
+
+    private val KNOWN_PRESETS = listOf(
+        ResolvedGeoLocation("Araraquara", "SP", -21.7946, -48.1756),
+        ResolvedGeoLocation("São Carlos", "SP", -22.0174, -47.8908),
+        ResolvedGeoLocation("Matão", "SP", -21.6033, -48.3658),
+        ResolvedGeoLocation("Américo Brasiliense", "SP", -21.7231, -48.1017),
+        ResolvedGeoLocation("Ribeirão Preto", "SP", -21.1775, -47.8103),
+        ResolvedGeoLocation("Campinas", "SP", -22.9056, -47.0608),
+        ResolvedGeoLocation("São Paulo", "SP", -23.5505, -46.6333),
+        ResolvedGeoLocation("Franca", "SP", -20.5386, -47.4008),
+        ResolvedGeoLocation("Bauru", "SP", -22.3145, -49.0587),
+        ResolvedGeoLocation("Curitiba", "PR", -25.4284, -49.2733),
+        ResolvedGeoLocation("Joinville", "SC", -26.3044, -48.8464)
+    )
+
+    fun normalizeAscii(input: String): String {
+        val norm = Normalizer.normalize(input.trim(), Normalizer.Form.NFD)
+        return norm.replace(Regex("\\p{InCombiningDiacriticalMarks}+"), "")
+            .lowercase(Locale.ROOT)
+            .replace(Regex("\\s+"), " ")
+            .trim()
+    }
+
+    fun abbreviateBrazilState(stateName: String): String {
+        val clean = stateName.trim()
+        if (clean.isEmpty()) return ""
+        val upper = clean.uppercase(Locale.ROOT)
+        if (upper in VALID_BR_UFS) return upper
+        return when (normalizeAscii(clean)) {
+            "acre" -> "AC"
+            "alagoas" -> "AL"
+            "amapa" -> "AP"
+            "amazonas" -> "AM"
+            "bahia" -> "BA"
+            "ceara" -> "CE"
+            "distrito federal" -> "DF"
+            "espirito santo" -> "ES"
+            "goias" -> "GO"
+            "maranhao" -> "MA"
+            "mato grosso" -> "MT"
+            "mato grosso do sul" -> "MS"
+            "minas gerais" -> "MG"
+            "para" -> "PA"
+            "paraiba" -> "PB"
+            "parana" -> "PR"
+            "pernambuco" -> "PE"
+            "piaui" -> "PI"
+            "rio de janeiro" -> "RJ"
+            "rio grande do norte" -> "RN"
+            "rio grande do sul" -> "RS"
+            "rondonia" -> "RO"
+            "roraima" -> "RR"
+            "santa catarina" -> "SC"
+            "sao paulo", "state of sao paulo" -> "SP"
+            "sergipe" -> "SE"
+            "tocantins" -> "TO"
+            else -> if (clean.length <= 3) upper else ""
+        }
+    }
+
+    /**
+     * Aceita formatos como "Araraquara", "Araraquara, SP", "Araraquara - SP",
+     * "Araraquara/SP", "Araraquara SP" ou "Araraquara - São Paulo", extraindo o nome
+     * limpo do município para a API Open-Meteo (que falha se receber ", SP" concatenado).
+     */
+    fun parseCityInput(raw: String): ParsedCityQuery {
+        val trimmed = raw.trim().replace(Regex("\\s+"), " ")
+        if (trimmed.isBlank()) {
+            return ParsedCityQuery(DEFAULT_VEHICLE_CITY, DEFAULT_VEHICLE_REGION)
+        }
+
+        val sepMatch = Regex("^(.+?)\\s*(?:,|/|\\s[-–—]\\s|-)\\s*([A-Za-zÀ-ÿ\\s]{2,22})$").find(trimmed)
+        if (sepMatch != null) {
+            val left = sepMatch.groupValues[1].trim()
+            val rightRaw = sepMatch.groupValues[2].trim()
+            val uf = abbreviateBrazilState(rightRaw)
+            if (left.isNotBlank() && uf in VALID_BR_UFS) {
+                return ParsedCityQuery(left, uf)
+            }
+        }
+
+        val spaceUfMatch = Regex("^(.+?)\\s+([A-Za-z]{2})$").find(trimmed)
+        if (spaceUfMatch != null) {
+            val left = spaceUfMatch.groupValues[1].trim()
+            val uf = spaceUfMatch.groupValues[2].uppercase(Locale.ROOT)
+            if (left.length >= 3 && uf in VALID_BR_UFS) {
+                return ParsedCityQuery(left, uf)
+            }
+        }
+
+        return ParsedCityQuery(trimmed, "")
+    }
+
+    fun lookupKnownPreset(query: ParsedCityQuery): ResolvedGeoLocation? {
+        val key = normalizeAscii(query.cityQuery)
+        return KNOWN_PRESETS.firstOrNull { preset ->
+            normalizeAscii(preset.city) == key &&
+                (query.stateCodeHint.isBlank() || preset.region.equals(query.stateCodeHint, ignoreCase = true))
+        }
+    }
+
+    fun selectBestGeocodeCandidate(
+        candidates: List<GeocodeCandidate>,
+        stateCodeHint: String
+    ): ResolvedGeoLocation? {
+        if (candidates.isEmpty()) return null
+        var best: ResolvedGeoLocation? = null
+        var bestScore = Int.MIN_VALUE
+
+        candidates.forEachIndexed { i, item ->
+            if (!item.lat.isFinite() || !item.lon.isFinite()) return@forEachIndexed
+            val name = item.name.trim()
+            if (name.isBlank()) return@forEachIndexed
+            val countryCode = item.countryCode.trim().uppercase(Locale.ROOT)
+            val uf = abbreviateBrazilState(item.admin1)
+
+            var score = (candidates.size - i) * 2
+            if (countryCode == "BR") score += 100
+            if (stateCodeHint.isNotBlank()) {
+                if (uf.equals(stateCodeHint, ignoreCase = true)) {
+                    score += 200
+                } else if (uf.isNotBlank()) {
+                    score -= 150
+                }
+            }
+
+            if (score > bestScore) {
+                bestScore = score
+                best = ResolvedGeoLocation(
+                    city = name,
+                    region = uf.ifBlank { countryCode },
+                    lat = item.lat,
+                    lon = item.lon
+                )
+            }
+        }
+        return best
+    }
+
+    fun selectBestGeocodeResult(results: JSONArray?, stateCodeHint: String): ResolvedGeoLocation? {
+        if (results == null || results.length() == 0) return null
+        val list = ArrayList<GeocodeCandidate>(results.length())
+        for (i in 0 until results.length()) {
+            val item = results.optJSONObject(i) ?: continue
+            list.add(
+                GeocodeCandidate(
+                    name = item.optString("name", ""),
+                    admin1 = item.optString("admin1", ""),
+                    countryCode = item.optString("country_code", ""),
+                    lat = item.optDouble("latitude", Double.NaN),
+                    lon = item.optDouble("longitude", Double.NaN)
+                )
+            )
+        }
+        return selectBestGeocodeCandidate(list, stateCodeHint)
+    }
 }
 
 object WeatherCodeMapper {
@@ -128,13 +318,25 @@ data class VehicleSettings(
     val vehicleName: String = "Volkswagen Amarok - Prata",
     val systemVoltage: Int = 12,
     val batteryCapacityAh: Double = 80.0,
-    val solarKwp: Double = 0.20
+    val solarKwp: Double = 0.20,
+    val vehicleCity: String = DEFAULT_VEHICLE_CITY,
+    val vehicleRegion: String = DEFAULT_VEHICLE_REGION,
+    val vehicleLat: Double = DEFAULT_VEHICLE_LAT,
+    val vehicleLon: Double = DEFAULT_VEHICLE_LON
 ) {
     val totalBatteryKwh: Double
         get() = (batteryCapacityAh * systemVoltage) / 1000.0
 
     val installedSolarWatts: Double
         get() = max(50.0, solarKwp * 1000.0)
+
+    val vehicleLocationLabel: String
+        get() = when {
+            vehicleCity.isBlank() -> "$DEFAULT_VEHICLE_CITY, $DEFAULT_VEHICLE_REGION"
+            vehicleRegion.isNotBlank() && !vehicleCity.contains(vehicleRegion, ignoreCase = true) && vehicleRegion.length <= 3 ->
+                "$vehicleCity, $vehicleRegion"
+            else -> vehicleCity
+        }
 }
 
 data class TelemetryReading(
@@ -327,7 +529,11 @@ object EnergyAnalytics {
         return ((batPower / pvPower) * 100.0).coerceIn(0.0, 99.8)
     }
 
-    fun estimatedFullChargeText(reading: TelemetryReading?, settings: VehicleSettings): String {
+    fun estimatedFullChargeText(
+        reading: TelemetryReading?,
+        settings: VehicleSettings,
+        weather: LocalWeather? = null
+    ): String {
         if (reading == null || !reading.online) return "Aguardando telemetria ao vivo"
         val soc = reading.batterySoc.coerceIn(0.0, 100.0)
         if (soc >= 99.5) return "Carga completa atingida (100%)"
@@ -341,7 +547,19 @@ object EnergyAnalytics {
             reading.batteryCurrent > 0.05 && reading.batteryVoltage > 0.5 -> reading.batteryCurrent * reading.batteryVoltage
             else -> 0.0
         }
-        if (power < 1.0) return "Em espera solar (sem geração ativa)"
+        if (power < 1.0) {
+            return when {
+                reading.pvPower >= 1.5 -> "Bateria em espera (sem corrente de recarga)"
+                weather != null && !weather.isDay -> "Sem geração solar (período noturno)"
+                weather != null && weather.isDay && weather.condition in setOf(
+                    WeatherCondition.CLEAR,
+                    WeatherCondition.MOSTLY_CLEAR,
+                    WeatherCondition.PARTLY_CLOUDY
+                ) -> "Sem geração (veículo em local coberto ou sombra)"
+                weather != null -> "Sem geração ativa (${weather.condition.displayLabel(weather.isDay).lowercase(Locale.forLanguageTag("pt-BR"))} ou local coberto)"
+                else -> "Sem geração ativa (local coberto ou sem sol)"
+            }
+        }
         val totalWh = settings.batteryCapacityAh * settings.systemVoltage
         val remainingWh = totalWh * (1.0 - soc / 100.0)
         val hours = remainingWh / power
@@ -405,13 +623,21 @@ object EnergyAnalytics {
 }
 
 object TelemetryJsonParser {
-    fun parseSettings(obj: JSONObject?): VehicleSettings {
-        if (obj == null) return VehicleSettings()
+    fun parseSettings(obj: JSONObject?, fallback: VehicleSettings = VehicleSettings()): VehicleSettings {
+        if (obj == null) return fallback
+        val parsedCity = obj.optString("vehicle_city", "").trim()
+        val parsedRegion = obj.optString("vehicle_region", "").trim()
+        val parsedLat = obj.optDouble("vehicle_lat", Double.NaN)
+        val parsedLon = obj.optDouble("vehicle_lon", Double.NaN)
         return VehicleSettings(
-            vehicleName = obj.optString("vehicle_name", "Volkswagen Amarok - Prata").ifBlank { "Volkswagen Amarok - Prata" },
-            systemVoltage = if (obj.optInt("system_voltage", 12) == 24) 24 else 12,
-            batteryCapacityAh = obj.optDouble("battery_capacity_ah", 80.0).takeIf { it.isFinite() && it > 0 } ?: 80.0,
-            solarKwp = obj.optDouble("solar_kwp", 0.20).takeIf { it.isFinite() && it > 0 } ?: 0.20
+            vehicleName = obj.optString("vehicle_name", fallback.vehicleName).ifBlank { fallback.vehicleName },
+            systemVoltage = if (obj.optInt("system_voltage", fallback.systemVoltage) == 24) 24 else 12,
+            batteryCapacityAh = obj.optDouble("battery_capacity_ah", fallback.batteryCapacityAh).takeIf { it.isFinite() && it > 0 } ?: fallback.batteryCapacityAh,
+            solarKwp = obj.optDouble("solar_kwp", fallback.solarKwp).takeIf { it.isFinite() && it > 0 } ?: fallback.solarKwp,
+            vehicleCity = parsedCity.ifBlank { fallback.vehicleCity.ifBlank { DEFAULT_VEHICLE_CITY } },
+            vehicleRegion = if (parsedCity.isNotBlank()) parsedRegion else fallback.vehicleRegion.ifBlank { DEFAULT_VEHICLE_REGION },
+            vehicleLat = parsedLat.takeIf { it.isFinite() } ?: fallback.vehicleLat,
+            vehicleLon = parsedLon.takeIf { it.isFinite() } ?: fallback.vehicleLon
         )
     }
 
@@ -521,9 +747,9 @@ object TelemetryJsonParser {
     fun parseOpenMeteoWeather(
         root: JSONObject?,
         cityName: String,
-        regionCode: String = "",
-        fallbackLat: Double = -23.5505,
-        fallbackLon: Double = -46.6333,
+        regionCode: String = DEFAULT_VEHICLE_REGION,
+        fallbackLat: Double = DEFAULT_VEHICLE_LAT,
+        fallbackLon: Double = DEFAULT_VEHICLE_LON,
         nowEpochSec: Long = System.currentTimeMillis() / 1000L
     ): LocalWeather? {
         val current = root?.optJSONObject("current") ?: return null
@@ -552,7 +778,7 @@ object TelemetryJsonParser {
             windSpeedKmh = wind,
             humidityPercent = humidity,
             isDay = isDay,
-            cityName = cityName.ifBlank { "Clima local" },
+            cityName = cityName.ifBlank { DEFAULT_VEHICLE_CITY },
             regionCode = regionCode,
             latitude = lat,
             longitude = lon,
@@ -595,10 +821,10 @@ object TelemetryJsonParser {
                 windSpeedKmh = o.optDouble("wind_kmh", 8.0).coerceAtLeast(0.0),
                 humidityPercent = o.optInt("humidity", 60).coerceIn(0, 100),
                 isDay = o.optBoolean("is_day", true),
-                cityName = o.optString("city_name", "Clima local"),
-                regionCode = o.optString("region_code", ""),
-                latitude = o.optDouble("latitude", -23.5505),
-                longitude = o.optDouble("longitude", -46.6333),
+                cityName = o.optString("city_name", DEFAULT_VEHICLE_CITY),
+                regionCode = o.optString("region_code", DEFAULT_VEHICLE_REGION),
+                latitude = o.optDouble("latitude", DEFAULT_VEHICLE_LAT),
+                longitude = o.optDouble("longitude", DEFAULT_VEHICLE_LON),
                 updatedEpochSec = o.optLong("updated_epoch_sec", 0L),
                 isLiveFetched = o.optBoolean("is_live_fetched", false)
             )

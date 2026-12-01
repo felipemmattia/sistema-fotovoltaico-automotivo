@@ -167,7 +167,6 @@ internal class CableChannelAnimator(
 ) {
     private val rng = Random(seed)
     val particles = ArrayList<CableParticle>(32)
-    var sheenPos: Float = -0.25f
 
     private fun spawnParticle(randomAlongPath: Boolean): CableParticle {
         val r = 0.95f + rng.nextFloat() * 1.10f
@@ -189,7 +188,6 @@ internal class CableChannelAnimator(
                 p.s = ((i + 0.18f + rng.nextFloat() * 0.64f) / target) * path.totalLength
                 particles.add(p)
             }
-            sheenPos = 0.42f
         }
     }
 
@@ -207,11 +205,6 @@ internal class CableChannelAnimator(
                 }
                 particles.add(p)
             }
-        }
-
-        if (flow.hasCurrent) {
-            sheenPos += dt * flow.sheenSpeedPerSec * 0.55f
-            if (sheenPos > 1.30f) sheenPos = -0.30f
         }
 
         val baseSpeed = if (flow.hasCurrent) flow.baseSpeedPxPerSec else 8f
@@ -355,37 +348,37 @@ internal val CABLE_PV_OUTER_RAW = listOf(
     Offset(370f, 480f)
 )
 
-// Par duplo coerente de cabos da Controladora MPPT -> Bateria 12V (terminais esquerdos 364.5 e 358.5 -> bornes + e -)
+// Par duplo estritamente paralelo da Controladora MPPT -> Bateria 12V (terminal esquerdo 358.5 na trilha interna/superior; terminal direito 364.5 na trilha externa/inferior, ~6 px de afastamento constante sem cruzamento)
 internal val CABLE_BAT_INNER_RAW = listOf(
-    Offset(364.5f, 480.5f),
-    Offset(364.5f, 498.5f),
-    Offset(357.5f, 504.5f),
-    Offset(281.5f, 539.0f),
-    Offset(274.5f, 535.5f),
-    Offset(267.5f, 515.0f),
-    Offset(259.5f, 495.0f),
-    Offset(251.5f, 483.0f),
-    Offset(238.5f, 472.0f),
-    Offset(196.5f, 453.5f),
-    Offset(146.5f, 431.5f),
-    Offset(135.5f, 432.0f),
-    Offset(125.0f, 437.5f)
+    Offset(358.5f, 483.0f),
+    Offset(358.5f, 497.5f),
+    Offset(353.0f, 502.5f),
+    Offset(282.0f, 535.5f),
+    Offset(275.0f, 532.0f),
+    Offset(267.5f, 513.0f),
+    Offset(259.5f, 494.0f),
+    Offset(251.5f, 482.0f),
+    Offset(238.5f, 471.0f),
+    Offset(196.5f, 452.5f),
+    Offset(146.5f, 431.0f),
+    Offset(136.0f, 431.5f),
+    Offset(125.5f, 437.0f)
 )
 
 internal val CABLE_BAT_OUTER_RAW = listOf(
-    Offset(358.5f, 483.5f),
-    Offset(358.5f, 504.5f),
-    Offset(351.5f, 510.5f),
-    Offset(278.5f, 545.0f),
-    Offset(270.0f, 540.5f),
-    Offset(262.0f, 519.5f),
-    Offset(254.0f, 499.5f),
-    Offset(246.0f, 487.5f),
-    Offset(233.0f, 476.5f),
-    Offset(191.5f, 458.5f),
-    Offset(142.5f, 437.0f),
-    Offset(131.5f, 437.5f),
-    Offset(118.5f, 443.0f)
+    Offset(364.5f, 480.0f),
+    Offset(364.5f, 500.2f),
+    Offset(357.5f, 507.0f),
+    Offset(281.0f, 542.5f),
+    Offset(270.6f, 537.3f),
+    Offset(261.7f, 516.0f),
+    Offset(253.7f, 497.0f),
+    Offset(246.0f, 485.8f),
+    Offset(233.8f, 475.5f),
+    Offset(192.5f, 457.5f),
+    Offset(144.8f, 436.8f),
+    Offset(137.2f, 437.5f),
+    Offset(121.0f, 446.0f)
 )
 
 /**
@@ -672,8 +665,12 @@ fun AmarokSolar3DScene(
             )
 
             // 2. Iluminação ambiental sobre a carroceria (Sol OU sombra nublada/tempestade + faróis LED em chuva/noite)
-            if (smoothReflection > 0.04f && smoothRainIntensity < 0.5f && smoothNight < 0.5f) {
-                drawStrongSunlightSkyGlow(::pt, scale, smoothReflection)
+            val skySunnyFactor = if (smoothNight < 0.5f && smoothRainIntensity < 0.2f && smoothCloudFactor < 0.45f) {
+                ((1f - smoothCloudFactor / 0.45f) * 0.48f).coerceIn(0f, 0.48f)
+            } else 0f
+            val skyGlowStrength = max(smoothReflection, skySunnyFactor)
+            if (skyGlowStrength > 0.04f && smoothRainIntensity < 0.5f && smoothNight < 0.5f) {
+                drawStrongSunlightSkyGlow(::pt, scale, skyGlowStrength, beamStrength = smoothReflection)
             }
 
             if (smoothCloudFactor > 0.18f) {
@@ -1293,7 +1290,8 @@ private fun DrawScope.drawAtmosphericFogLayers(
 private fun DrawScope.drawStrongSunlightSkyGlow(
     pt: (Float, Float) -> Offset,
     scale: Float,
-    reflectionIntensity: Float
+    reflectionIntensity: Float,
+    beamStrength: Float = reflectionIntensity
 ) {
     val sunCenter = pt(462f, 232f)
     val radius = 86f * scale * (0.78f + 0.24f * reflectionIntensity)
@@ -1312,8 +1310,8 @@ private fun DrawScope.drawStrongSunlightSkyGlow(
         center = sunCenter
     )
 
-    if (reflectionIntensity > 0.18f) {
-        val beamAlpha = ((reflectionIntensity - 0.18f) / 0.82f) * 0.22f
+    if (beamStrength > 0.18f) {
+        val beamAlpha = ((beamStrength - 0.18f) / 0.82f) * 0.22f
         val beamPath = Path().apply {
             val s1 = pt(412f, 214f)
             val s2 = pt(492f, 244f)
@@ -1777,23 +1775,6 @@ private fun DrawScope.drawReactiveCableChannel(
             color = activeCore.copy(alpha = flow.conduitAlpha),
             style = Stroke(width = 2.6f * scale * strokeScale, cap = StrokeCap.Round, join = StrokeJoin.Round)
         )
-
-        val sheenCenterDist = animator.sheenPos * animator.path.totalLength
-        if (sheenCenterDist in 0f..animator.path.totalLength) {
-            val s0 = (sheenCenterDist - 22f).coerceAtLeast(0f)
-            val s1 = (sheenCenterDist + 22f).coerceAtMost(animator.path.totalLength)
-            if (s1 - s0 > 3f) {
-                val (pStart, _) = animator.path.sampleAtDistance(s0)
-                val (pEnd, _) = animator.path.sampleAtDistance(s1)
-                drawLine(
-                    color = Color.White.copy(alpha = 0.24f + 0.18f * flow.powerNorm),
-                    start = pt(pStart.x, pStart.y),
-                    end = pt(pEnd.x, pEnd.y),
-                    strokeWidth = 3.2f * scale * strokeScale,
-                    cap = StrokeCap.Round
-                )
-            }
-        }
     }
 
     if (animator.particles.isNotEmpty()) {

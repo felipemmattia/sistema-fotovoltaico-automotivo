@@ -92,7 +92,7 @@ fun SolarDetailScreen(
             containerColor = palette.cardSurface,
             titleContentColor = palette.textPrimary,
             textContentColor = palette.textPrimary,
-            title = { Text("Capacidade Fotovoltaica (kWp)", fontWeight = FontWeight.Bold) },
+            title = { Text("Potência do Painel Solar (kWp)", fontWeight = FontWeight.Bold) },
             text = {
                 Column {
                     Text(
@@ -265,7 +265,7 @@ fun SolarDetailScreen(
                             )
                             Spacer(Modifier.width(8.dp))
                             Text(
-                                text = "Capacidade fotovoltaica da usina",
+                                text = "Potência instalada do painel",
                                 fontSize = 13.sp,
                                 color = palette.textPrimary
                             )
@@ -366,7 +366,7 @@ fun SolarDetailScreen(
                                 verticalAlignment = Alignment.CenterVertically
                             ) {
                                 Text(
-                                    text = "Capacidade total de FV(kWp)",
+                                    text = "Potência nominal do painel",
                                     fontSize = 14.sp,
                                     fontWeight = FontWeight.Medium,
                                     color = palette.textPrimary
@@ -390,30 +390,30 @@ fun SolarDetailScreen(
                             Spacer(Modifier.height(18.dp))
 
                             Row(modifier = Modifier.fillMaxWidth()) {
-                                Text("MPPT", fontSize = 13.sp, color = palette.textPrimary, modifier = Modifier.weight(1.15f))
-                                Text("Tensão(V)", fontSize = 13.sp, color = palette.textMuted, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-                                Text("Atual(A)", fontSize = 13.sp, color = palette.textMuted, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
-                                Text("Poder(W)", fontSize = 13.sp, color = palette.textMuted, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
+                                Text("Circuito", fontSize = 13.sp, color = palette.textPrimary, modifier = Modifier.weight(1.15f))
+                                Text("Tensão (V)", fontSize = 13.sp, color = palette.textMuted, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+                                Text("Corrente (A)", fontSize = 13.sp, color = palette.textMuted, textAlign = TextAlign.Center, modifier = Modifier.weight(1f))
+                                Text("Potência (W)", fontSize = 13.sp, color = palette.textMuted, textAlign = TextAlign.End, modifier = Modifier.weight(1f))
                             }
 
                             Spacer(Modifier.height(14.dp))
 
                             MpptTableRow(
-                                name = "MPPT1 (Teto)",
+                                name = "Painel solar",
                                 voltage = if (online && reading != null) PtBrFormat.dec(reading.pvVoltage, 1) else "—",
                                 current = if (online && reading != null) PtBrFormat.dec(reading.pvCurrent, 2) else "—",
                                 power = if (online && reading != null) PtBrFormat.dec(reading.pvPower, 1) else "—"
                             )
                             Spacer(Modifier.height(14.dp))
                             MpptTableRow(
-                                name = "Saída 12V",
+                                name = "Bateria ${settings.systemVoltage}V",
                                 voltage = if (online && reading != null) PtBrFormat.dec(reading.batteryVoltage, 2) else "—",
                                 current = if (online && reading != null) PtBrFormat.dec(reading.batteryCurrent, 2) else "—",
                                 power = if (online && reading != null) PtBrFormat.dec(reading.batteryPower, 1) else "—"
                             )
                             Spacer(Modifier.height(14.dp))
                             MpptTableRow(
-                                name = "Pico Hoje",
+                                name = "Pico hoje",
                                 voltage = "—",
                                 current = "—",
                                 power = if (online && reading != null) PtBrFormat.dec(reading.peakPvPower, 1) else "—"

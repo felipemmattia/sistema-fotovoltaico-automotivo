@@ -1,11 +1,6 @@
 package br.senai.tcc.telemetriafv.data
 
-import android.Manifest
-import android.annotation.SuppressLint
 import android.content.Context
-import android.content.pm.PackageManager
-import android.location.LocationManager
-import androidx.core.content.ContextCompat
 import br.senai.tcc.telemetriafv.ui.theme.ThemeMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -111,27 +106,65 @@ class TelemetryRepository(private val appContext: Context) {
     }
 
     private fun loadInitialSnapshot(): RepositorySnapshot {
+        // Migração v2: remove cache antigo baseado em IP de operadora (ex.: "Franca") e vincula à localização do veículo (padrão: Araraquara, SP)
+        val schemaVersion = prefs.getInt("weather_location_schema", 0)
+        val rawCustomCity = (prefs.getString("custom_weather_city", "") ?: "").trim()
+
+        if (schemaVersion < 2) {
+            val seedQuery = WeatherLocationParser.parseCityInput(rawCustomCity)
+            val seedPreset = WeatherLocationParser.lookupKnownPreset(seedQuery)
+            prefs.edit()
+                .remove("cached_weather_json")
+                .putString("vehicle_city", seedPreset?.city ?: seedQuery.cityQuery.ifBlank { DEFAULT_VEHICLE_CITY })
+                .putString("vehicle_region", seedPreset?.region ?: seedQuery.stateCodeHint.ifBlank { DEFAULT_VEHICLE_REGION })
+                .putFloat("vehicle_lat", (seedPreset?.lat ?: DEFAULT_VEHICLE_LAT).toFloat())
+                .putFloat("vehicle_lon", (seedPreset?.lon ?: DEFAULT_VEHICLE_LON).toFloat())
+                .putInt("weather_location_schema", 2)
+                .apply()
+        }
+
+        val vehCity = prefs.getString("vehicle_city", DEFAULT_VEHICLE_CITY)?.ifBlank { DEFAULT_VEHICLE_CITY } ?: DEFAULT_VEHICLE_CITY
+        val vehRegion = prefs.getString("vehicle_region", DEFAULT_VEHICLE_REGION) ?: DEFAULT_VEHICLE_REGION
+        val vehLat = prefs.getFloat("vehicle_lat", DEFAULT_VEHICLE_LAT.toFloat()).toDouble()
+        val vehLon = prefs.getFloat("vehicle_lon", DEFAULT_VEHICLE_LON.toFloat()).toDouble()
+
         val savedSettings = VehicleSettings(
             vehicleName = prefs.getString("vehicle_name", "Volkswagen Amarok - Prata") ?: "Volkswagen Amarok - Prata",
             systemVoltage = prefs.getInt("system_voltage", 12).let { if (it == 24) 24 else 12 },
             batteryCapacityAh = prefs.getFloat("battery_capacity_ah", 80f).toDouble(),
-            solarKwp = prefs.getFloat("solar_kwp", 0.20f).toDouble()
+            solarKwp = prefs.getFloat("solar_kwp", 0.20f).toDouble(),
+            vehicleCity = vehCity,
+            vehicleRegion = vehRegion,
+            vehicleLat = vehLat,
+            vehicleLon = vehLon
         )
         val customUrl = prefs.getString("custom_backend_url", "") ?: ""
         val bridgeOn = prefs.getBoolean("local_bridge_enabled", true)
         val pendingSync = prefs.getBoolean("pending_settings_sync", false)
         val themeMode = ThemeMode.fromKey(prefs.getString("theme_mode", ThemeMode.LIGHT.storageKey))
-        val customCity = prefs.getString("custom_weather_city", "") ?: ""
-        val cachedWeather = TelemetryJsonParser.parseCachedWeather(prefs.getString("cached_weather_json", null))
-            ?: LocalWeather()
+        val activeCityField = rawCustomCity.ifBlank { savedSettings.vehicleLocationLabel }
+
+        val parsedCached = TelemetryJsonParser.parseCachedWeather(prefs.getString("cached_weather_json", null))
+        val initialWeather = if (parsedCached != null &&
+            WeatherLocationParser.normalizeAscii(parsedCached.cityName) == WeatherLocationParser.normalizeAscii(vehCity)
+        ) {
+            parsedCached
+        } else {
+            LocalWeather(
+                cityName = vehCity,
+                regionCode = vehRegion,
+                latitude = vehLat,
+                longitude = vehLon
+            )
+        }
 
         return RepositorySnapshot(
             customBackendUrl = customUrl,
             localBridgeEnabled = bridgeOn,
             settings = savedSettings,
             pendingSettingsSync = pendingSync,
-            weather = cachedWeather,
-            customWeatherCity = customCity,
+            weather = initialWeather,
+            customWeatherCity = activeCityField,
             themeMode = themeMode
         )
     }
@@ -207,9 +240,79 @@ class TelemetryRepository(private val appContext: Context) {
 
     fun setCustomWeatherCity(city: String) {
         val clean = city.trim()
-        prefs.edit().putString("custom_weather_city", clean).apply()
-        _state.update { it.copy(customWeatherCity = clean) }
-        scope.launch { fetchLocalWeather() }
+        val parsed = WeatherLocationParser.parseCityInput(clean)
+        val preset = WeatherLocationParser.lookupKnownPreset(parsed)
+
+        val immediateCity = preset?.city ?: parsed.cityQuery.ifBlank { DEFAULT_VEHICLE_CITY }
+        val immediateRegion = preset?.region ?: parsed.stateCodeHint.ifBlank {
+            if (clean.isBlank()) DEFAULT_VEHICLE_REGION else ""
+        }
+        val immediateLabel = if (immediateRegion.isNotBlank() && !immediateCity.contains(immediateRegion, ignoreCase = true)) {
+            "$immediateCity, $immediateRegion"
+        } else {
+            immediateCity
+        }
+
+        prefs.edit()
+            .putString("custom_weather_city", immediateLabel)
+            .remove("cached_weather_json")
+            .apply()
+
+        _state.update { cur ->
+            val nextSettings = cur.settings.copy(
+                vehicleCity = immediateCity,
+                vehicleRegion = immediateRegion,
+                vehicleLat = preset?.lat ?: cur.settings.vehicleLat,
+                vehicleLon = preset?.lon ?: cur.settings.vehicleLon
+            )
+            cur.copy(
+                customWeatherCity = immediateLabel,
+                settings = nextSettings,
+                weather = cur.weather.copy(
+                    cityName = immediateCity,
+                    regionCode = immediateRegion,
+                    latitude = preset?.lat ?: cur.weather.latitude,
+                    longitude = preset?.lon ?: cur.weather.longitude
+                )
+            )
+        }
+
+        scope.launch {
+            val resolved = geocodeCityOpenMeteo(parsed) ?: preset ?: ResolvedGeoLocation(
+                city = immediateCity,
+                region = immediateRegion,
+                lat = _state.value.settings.vehicleLat,
+                lon = _state.value.settings.vehicleLon
+            )
+            val finalLabel = if (resolved.region.isNotBlank() && !resolved.city.contains(resolved.region, ignoreCase = true) && resolved.region.length <= 3) {
+                "${resolved.city}, ${resolved.region}"
+            } else {
+                resolved.city
+            }
+
+            val updatedSettings = _state.value.settings.copy(
+                vehicleCity = resolved.city,
+                vehicleRegion = resolved.region,
+                vehicleLat = resolved.lat,
+                vehicleLon = resolved.lon
+            )
+            persistSettingsLocally(updatedSettings, markPendingSync = true, locationLabel = finalLabel)
+            _state.update { cur ->
+                cur.copy(
+                    settings = updatedSettings,
+                    customWeatherCity = finalLabel,
+                    pendingSettingsSync = true,
+                    weather = cur.weather.copy(
+                        cityName = resolved.city,
+                        regionCode = resolved.region,
+                        latitude = resolved.lat,
+                        longitude = resolved.lon
+                    )
+                )
+            }
+            launch { pushPendingSettings() }
+            fetchLocalWeather()
+        }
     }
 
     fun selectPeriod(period: HistoryPeriod) {
@@ -231,140 +334,92 @@ class TelemetryRepository(private val appContext: Context) {
         refreshNow()
     }
 
-    fun saveVehicleSettings(newSettings: VehicleSettings) {
+    private fun persistSettingsLocally(
+        newSettings: VehicleSettings,
+        markPendingSync: Boolean,
+        locationLabel: String = newSettings.vehicleLocationLabel
+    ) {
         prefs.edit()
             .putString("vehicle_name", newSettings.vehicleName)
             .putInt("system_voltage", newSettings.systemVoltage)
             .putFloat("battery_capacity_ah", newSettings.batteryCapacityAh.toFloat())
             .putFloat("solar_kwp", newSettings.solarKwp.toFloat())
-            .putBoolean("pending_settings_sync", true)
+            .putString("vehicle_city", newSettings.vehicleCity)
+            .putString("vehicle_region", newSettings.vehicleRegion)
+            .putFloat("vehicle_lat", newSettings.vehicleLat.toFloat())
+            .putFloat("vehicle_lon", newSettings.vehicleLon.toFloat())
+            .putString("custom_weather_city", locationLabel)
+            .putBoolean("pending_settings_sync", markPendingSync)
             .apply()
-
-        _state.update { it.copy(settings = newSettings, pendingSettingsSync = true) }
-        scope.launch { pushPendingSettings() }
     }
 
-    private data class ResolvedCoordinates(
-        val lat: Double,
-        val lon: Double,
-        val city: String,
-        val region: String
-    )
-
-    @SuppressLint("MissingPermission")
-    private fun getLastCoarseDeviceCoordinates(): Pair<Double, Double>? {
-        val hasPerm = ContextCompat.checkSelfPermission(
-            appContext,
-            Manifest.permission.ACCESS_COARSE_LOCATION
-        ) == PackageManager.PERMISSION_GRANTED
-        if (!hasPerm) return null
-        return try {
-            val lm = appContext.getSystemService(Context.LOCATION_SERVICE) as? LocationManager ?: return null
-            val providers = listOf(
-                LocationManager.NETWORK_PROVIDER,
-                LocationManager.PASSIVE_PROVIDER,
-                LocationManager.GPS_PROVIDER
+    fun saveVehicleSettings(newSettings: VehicleSettings) {
+        persistSettingsLocally(newSettings, markPendingSync = true)
+        _state.update {
+            it.copy(
+                settings = newSettings,
+                customWeatherCity = newSettings.vehicleLocationLabel,
+                pendingSettingsSync = true
             )
-            val best = providers
-                .mapNotNull { runCatching { lm.getLastKnownLocation(it) }.getOrNull() }
-                .maxByOrNull { it.time }
-            if (best != null && best.latitude.isFinite() && best.longitude.isFinite()) {
-                best.latitude to best.longitude
-            } else null
+        }
+        scope.launch {
+            pushPendingSettings()
+            fetchLocalWeather()
+        }
+    }
+
+    private fun geocodeCityOpenMeteo(query: ParsedCityQuery): ResolvedGeoLocation? {
+        if (query.cityQuery.isBlank()) return null
+        return try {
+            val enc = URLEncoder.encode(query.cityQuery, "UTF-8")
+            val url = "https://geocoding-api.open-meteo.com/v1/search?name=$enc&count=10&language=pt&format=json"
+            httpClient.newCall(Request.Builder().url(url).get().build()).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                val root = JSONObject(resp.body?.string().orEmpty())
+                WeatherLocationParser.selectBestGeocodeResult(
+                    results = root.optJSONArray("results"),
+                    stateCodeHint = query.stateCodeHint
+                )
+            }
         } catch (_: Exception) {
             null
         }
     }
 
-    private fun resolveCoordinatesForWeather(): ResolvedCoordinates {
-        val curWeather = _state.value.weather
-        val customCity = _state.value.customWeatherCity
+    /**
+     * Resolve sempre as coordenadas da localização configurada do VEÍCULO (padrão: Araraquara, SP),
+     * sem jamais usar IP da operadora ou GPS do aparelho de quem está apenas visualizando o app.
+     */
+    private fun resolveCoordinatesForWeather(): ResolvedGeoLocation {
+        val s = _state.value.settings
+        val cityField = _state.value.customWeatherCity.trim()
+        val parsed = WeatherLocationParser.parseCityInput(cityField.ifBlank { s.vehicleLocationLabel })
 
-        // 1. Cidade definida manualmente pelo usuário via Geocoding Open-Meteo
-        if (customCity.isNotBlank()) {
-            try {
-                val enc = URLEncoder.encode(customCity, "UTF-8")
-                val url = "https://geocoding-api.open-meteo.com/v1/search?name=$enc&count=1&language=pt&format=json"
-                httpClient.newCall(Request.Builder().url(url).get().build()).execute().use { resp ->
-                    if (resp.isSuccessful) {
-                        val root = JSONObject(resp.body?.string().orEmpty())
-                        val first = root.optJSONArray("results")?.optJSONObject(0)
-                        if (first != null) {
-                            val lat = first.optDouble("latitude", Double.NaN)
-                            val lon = first.optDouble("longitude", Double.NaN)
-                            val name = first.optString("name", customCity)
-                            val admin = first.optString("admin1", "")
-                            if (lat.isFinite() && lon.isFinite()) {
-                                return ResolvedCoordinates(lat, lon, name, abbreviateBrazilState(admin))
-                            }
-                        }
-                    }
-                }
-            } catch (_: Exception) {
-            }
-        }
-
-        // 2. Coordenada local do Android (se permissão já estiver concedida) + Reverse Geocode gratuito
-        val deviceLoc = getLastCoarseDeviceCoordinates()
-        if (deviceLoc != null) {
-            val (lat, lon) = deviceLoc
-            var city = curWeather.cityName.takeIf { it != "Clima local" }.orEmpty()
-            var region = curWeather.regionCode
-            try {
-                val revUrl = String.format(
-                    Locale.US,
-                    "https://api.bigdatacloud.net/data/reverse-geocode-client?latitude=%.4f&longitude=%.4f&localityLanguage=pt",
-                    lat,
-                    lon
+        // Se o campo de cidade difere da cidade já geocodificada em VehicleSettings, resolve via Open-Meteo
+        if (WeatherLocationParser.normalizeAscii(parsed.cityQuery) != WeatherLocationParser.normalizeAscii(s.vehicleCity) ||
+            !s.vehicleLat.isFinite() || !s.vehicleLon.isFinite()
+        ) {
+            val geocoded = geocodeCityOpenMeteo(parsed) ?: WeatherLocationParser.lookupKnownPreset(parsed)
+            if (geocoded != null) {
+                val updated = s.copy(
+                    vehicleCity = geocoded.city,
+                    vehicleRegion = geocoded.region,
+                    vehicleLat = geocoded.lat,
+                    vehicleLon = geocoded.lon
                 )
-                httpClient.newCall(Request.Builder().url(revUrl).get().build()).execute().use { resp ->
-                    if (resp.isSuccessful) {
-                        val o = JSONObject(resp.body?.string().orEmpty())
-                        city = o.optString("city", "").ifBlank { o.optString("locality", city) }
-                        val subdiv = o.optString("principalSubdivisionCode", "")
-                            .substringAfter("-", "")
-                            .ifBlank { abbreviateBrazilState(o.optString("principalSubdivision", "")) }
-                        if (subdiv.isNotBlank()) region = subdiv
-                    }
-                }
-            } catch (_: Exception) {
-            }
-            return ResolvedCoordinates(lat, lon, city.ifBlank { "Local atual" }, region)
-        }
-
-        // 3. Geolocalização automática por IP via HTTPS (sem exigir permissão invasiva)
-        val geoUrls = listOf(
-            "https://ipwho.is/?lang=pt-BR",
-            "https://get.geojs.io/v1/ip/geo.json",
-            "https://ipapi.co/json/"
-        )
-        for (gUrl in geoUrls) {
-            try {
-                httpClient.newCall(Request.Builder().url(gUrl).get().build()).execute().use { resp ->
-                    if (resp.isSuccessful) {
-                        val o = JSONObject(resp.body?.string().orEmpty())
-                        val lat = o.optString("latitude", "").toDoubleOrNull()
-                            ?: o.optDouble("latitude", Double.NaN)
-                        val lon = o.optString("longitude", "").toDoubleOrNull()
-                            ?: o.optDouble("longitude", Double.NaN)
-                        val city = o.optString("city", "")
-                        val region = o.optString("region_code", "")
-                            .ifBlank { abbreviateBrazilState(o.optString("region", "")) }
-                        if (lat.isFinite() && lon.isFinite() && city.isNotBlank()) {
-                            return ResolvedCoordinates(lat, lon, city, region)
-                        }
-                    }
-                }
-            } catch (_: Exception) {
+                persistSettingsLocally(updated, markPendingSync = _state.value.pendingSettingsSync)
+                _state.update { it.copy(settings = updated) }
+                return geocoded
             }
         }
 
-        // 4. Fallback em cache anterior (ou São Paulo/SP no primeiro boot totalmente offline)
-        return ResolvedCoordinates(
-            lat = curWeather.latitude,
-            lon = curWeather.longitude,
-            city = curWeather.cityName.ifBlank { "Clima local" },
-            region = curWeather.regionCode
+        return ResolvedGeoLocation(
+            city = s.vehicleCity.ifBlank { DEFAULT_VEHICLE_CITY },
+            region = s.vehicleRegion.ifBlank {
+                if (s.vehicleCity.isBlank() || s.vehicleCity.equals(DEFAULT_VEHICLE_CITY, ignoreCase = true)) DEFAULT_VEHICLE_REGION else ""
+            },
+            lat = s.vehicleLat.takeIf { it.isFinite() } ?: DEFAULT_VEHICLE_LAT,
+            lon = s.vehicleLon.takeIf { it.isFinite() } ?: DEFAULT_VEHICLE_LON
         )
     }
 
@@ -394,42 +449,7 @@ class TelemetryRepository(private val appContext: Context) {
                 }
             }
         } catch (_: Exception) {
-            // Mantém último clima em cache se sem internet no momento
-        }
-    }
-
-    private fun abbreviateBrazilState(stateName: String): String {
-        val clean = stateName.trim()
-        if (clean.length <= 3) return clean.uppercase()
-        return when (clean.lowercase(Locale.ROOT)) {
-            "acre" -> "AC"
-            "alagoas" -> "AL"
-            "amapá", "amapa" -> "AP"
-            "amazonas" -> "AM"
-            "bahia" -> "BA"
-            "ceará", "ceara" -> "CE"
-            "distrito federal" -> "DF"
-            "espírito santo", "espirito santo" -> "ES"
-            "goiás", "goias" -> "GO"
-            "maranhão", "maranhao" -> "MA"
-            "mato grosso" -> "MT"
-            "mato grosso do sul" -> "MS"
-            "minas gerais" -> "MG"
-            "pará", "para" -> "PA"
-            "paraíba", "paraiba" -> "PB"
-            "paraná", "parana" -> "PR"
-            "pernambuco" -> "PE"
-            "piauí", "piaui" -> "PI"
-            "rio de janeiro" -> "RJ"
-            "rio grande do norte" -> "RN"
-            "rio grande do sul" -> "RS"
-            "rondônia", "rondonia" -> "RO"
-            "roraima" -> "RR"
-            "santa catarina" -> "SC"
-            "são paulo", "sao paulo", "state of são paulo" -> "SP"
-            "sergipe" -> "SE"
-            "tocantins" -> "TO"
-            else -> ""
+            // Mantém último clima do veículo em cache se sem internet no momento
         }
     }
 
@@ -442,6 +462,10 @@ class TelemetryRepository(private val appContext: Context) {
             put("system_voltage", s.systemVoltage)
             put("battery_capacity_ah", s.batteryCapacityAh)
             put("solar_kwp", s.solarKwp)
+            put("vehicle_city", s.vehicleCity)
+            put("vehicle_region", s.vehicleRegion)
+            put("vehicle_lat", s.vehicleLat)
+            put("vehicle_lon", s.vehicleLon)
         }.toString()
 
         try {
@@ -551,10 +575,21 @@ class TelemetryRepository(private val appContext: Context) {
                         _state.update { it.copy(online = false, latest = null) }
                     }
                 }
-                "SETTINGS_UPDATED" -> {
+                "SETTINGS_UPDATE", "SETTINGS_UPDATED" -> {
                     if (!_state.value.pendingSettingsSync) {
-                        val s = TelemetryJsonParser.parseSettings(msg.optJSONObject("data"))
-                        _state.update { it.copy(settings = s) }
+                        val sObj = msg.optJSONObject("payload") ?: msg.optJSONObject("data")
+                        val prevCity = _state.value.settings.vehicleCity
+                        val s = TelemetryJsonParser.parseSettings(sObj, fallback = _state.value.settings)
+                        persistSettingsLocally(s, markPendingSync = false)
+                        _state.update {
+                            it.copy(
+                                settings = s,
+                                customWeatherCity = s.vehicleLocationLabel
+                            )
+                        }
+                        if (!s.vehicleCity.equals(prevCity, ignoreCase = true)) {
+                            scope.launch { fetchLocalWeather() }
+                        }
                     }
                 }
                 "MESH_PEERS" -> {
@@ -576,8 +611,18 @@ class TelemetryRepository(private val appContext: Context) {
                 if (resp.isSuccessful) {
                     val obj = JSONObject(resp.body?.string().orEmpty())
                     val sObj = obj.optJSONObject("data") ?: obj
-                    val parsed = TelemetryJsonParser.parseSettings(sObj)
-                    _state.update { it.copy(settings = parsed) }
+                    val prevCity = _state.value.settings.vehicleCity
+                    val parsed = TelemetryJsonParser.parseSettings(sObj, fallback = _state.value.settings)
+                    persistSettingsLocally(parsed, markPendingSync = false)
+                    _state.update {
+                        it.copy(
+                            settings = parsed,
+                            customWeatherCity = parsed.vehicleLocationLabel
+                        )
+                    }
+                    if (!parsed.vehicleCity.equals(prevCity, ignoreCase = true)) {
+                        fetchLocalWeather()
+                    }
                 }
             }
         } catch (_: Exception) {

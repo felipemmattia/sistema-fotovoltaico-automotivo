@@ -116,7 +116,7 @@ fun AccountSettingsScreen(
         ) {
             Text("Conta e Configurações", fontSize = 21.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
             Spacer(Modifier.height(4.dp))
-            Text("Aparência, clima local, parâmetros da Amarok e servidor 24/7", fontSize = 13.sp, color = palette.textMuted)
+            Text("Aparência, localização do veículo, bateria e servidor 24/7", fontSize = 13.sp, color = palette.textMuted)
         }
 
         Column(
@@ -157,7 +157,7 @@ fun AccountSettingsScreen(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(Icons.Outlined.DarkMode, contentDescription = null, tint = palette.teal, modifier = Modifier.size(20.dp))
                         Spacer(Modifier.width(8.dp))
-                        Text("Aparência e Clima Local", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = palette.textPrimary)
+                        Text("Aparência e Localização do Veículo", fontWeight = FontWeight.Bold, fontSize = 16.sp, color = palette.textPrimary)
                     }
 
                     Spacer(Modifier.height(12.dp))
@@ -209,7 +209,7 @@ fun AccountSettingsScreen(
                         Icon(Icons.Outlined.Cloud, contentDescription = null, tint = palette.cableBlue, modifier = Modifier.size(18.dp))
                         Spacer(Modifier.width(6.dp))
                         Text(
-                            text = "Clima ativo: ${state.activeWeather.shortLocationLabel} · ${PtBrFormat.intOrDash(state.activeWeather.temperatureC)}°C (${state.activeWeather.condition.displayLabel(state.activeWeather.isDay)})",
+                            text = "Clima no veículo: ${state.activeWeather.shortLocationLabel} · ${PtBrFormat.intOrDash(state.activeWeather.temperatureC)}°C (${state.activeWeather.condition.displayLabel(state.activeWeather.isDay)})",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Medium,
                             color = palette.textPrimary
@@ -220,8 +220,8 @@ fun AccountSettingsScreen(
                     OutlinedTextField(
                         value = weatherCity,
                         onValueChange = { weatherCity = it },
-                        label = { Text("Cidade do clima (vazio = Automático por IP/GPS)") },
-                        placeholder = { Text("Ex.: Joinville, Curitiba, São Paulo") },
+                        label = { Text("Cidade onde o veículo está") },
+                        placeholder = { Text("Ex.: Araraquara, SP") },
                         singleLine = true,
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -230,19 +230,19 @@ fun AccountSettingsScreen(
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         OutlinedButton(
                             onClick = {
-                                weatherCity = ""
-                                onSaveCustomWeatherCity("")
+                                weatherCity = "Araraquara, SP"
+                                onSaveCustomWeatherCity("Araraquara, SP")
                             },
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("IP / GPS Auto", color = palette.textPrimary, fontSize = 13.sp)
+                            Text("Araraquara, SP", color = palette.textPrimary, fontSize = 13.sp)
                         }
                         Button(
                             onClick = { onSaveCustomWeatherCity(weatherCity) },
                             colors = ButtonDefaults.buttonColors(containerColor = primaryActionFill),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Atualizar Clima", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
+                            Text("Salvar Cidade", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                         }
                     }
                 }
@@ -284,7 +284,7 @@ fun AccountSettingsScreen(
                         OutlinedTextField(
                             value = solarKwp,
                             onValueChange = { solarKwp = it.replace(',', '.') },
-                            label = { Text("Painel FV (kWp)") },
+                            label = { Text("Painel solar (kWp)") },
                             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
                             singleLine = true,
                             modifier = Modifier.weight(1f)
@@ -332,13 +332,16 @@ fun AccountSettingsScreen(
 
                     Button(
                         onClick = {
-                            val newSettings = VehicleSettings(
+                            val newSettings = saved.copy(
                                 vehicleName = vehicleName.trim().ifBlank { "Volkswagen Amarok - Prata" },
                                 systemVoltage = sysVoltage,
                                 batteryCapacityAh = capacityAh.toDoubleOrNull()?.coerceIn(10.0, 1000.0) ?: 80.0,
                                 solarKwp = solarKwp.toDoubleOrNull()?.coerceIn(0.02, 10.0) ?: 0.20
                             )
                             onSaveSettings(newSettings)
+                            if (weatherCity.trim() != state.repo.customWeatherCity.trim()) {
+                                onSaveCustomWeatherCity(weatherCity)
+                            }
                             savedBanner = true
                         },
                         colors = ButtonDefaults.buttonColors(containerColor = vehicleActionFill),

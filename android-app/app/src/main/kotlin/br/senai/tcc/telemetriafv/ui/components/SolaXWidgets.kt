@@ -568,6 +568,8 @@ fun LocalWeatherDetailDialog(
 ) {
     val palette = LocalSolaxPalette.current
     var cityInput by remember(customCity) { mutableStateOf(customCity) }
+    val isDefaultAraraquara = customCity.isBlank() || customCity.trim().equals("Araraquara, SP", ignoreCase = true) ||
+        customCity.trim().equals("Araraquara", ignoreCase = true)
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -581,7 +583,7 @@ fun LocalWeatherDetailDialog(
                 verticalAlignment = Alignment.CenterVertically
             ) {
                 Column(modifier = Modifier.weight(1f)) {
-                    Text("Clima Local da Amarok", fontWeight = FontWeight.Bold, fontSize = 18.sp)
+                    Text("Clima no Local do Veículo", fontWeight = FontWeight.Bold, fontSize = 18.sp)
                     Text(
                         text = weather.shortLocationLabel,
                         fontSize = 12.sp,
@@ -619,8 +621,8 @@ fun LocalWeatherDetailDialog(
                 OutlinedTextField(
                     value = cityInput,
                     onValueChange = { cityInput = it },
-                    label = { Text("Cidade (vazio = Localização automática)") },
-                    placeholder = { Text("Ex.: Joinville, Curitiba, São Paulo") },
+                    label = { Text("Cidade onde o veículo está") },
+                    placeholder = { Text("Ex.: Araraquara, SP") },
                     singleLine = true,
                     modifier = Modifier.fillMaxWidth()
                 )
@@ -633,18 +635,18 @@ fun LocalWeatherDetailDialog(
                     onDismiss()
                 }
             ) {
-                Text("Aplicar", color = palette.teal, fontWeight = FontWeight.Bold)
+                Text("Salvar cidade", color = palette.teal, fontWeight = FontWeight.Bold)
             }
         },
         dismissButton = {
-            if (customCity.isNotBlank()) {
+            if (!isDefaultAraraquara) {
                 TextButton(
                     onClick = {
-                        onSaveCustomCity("")
+                        onSaveCustomCity("Araraquara, SP")
                         onDismiss()
                     }
                 ) {
-                    Text("Automático (IP/GPS)", color = palette.textMuted)
+                    Text("Padrão (Araraquara)", color = palette.textMuted)
                 }
             } else {
                 TextButton(onClick = onDismiss) {
@@ -1141,7 +1143,7 @@ fun EnvironmentalBenefitsCard(energyTotalKwh: Double) {
                     bgColor = palette.envCo2Bg,
                     value = PtBrFormat.dec(impact.co2Value, 2),
                     unit = impact.co2Unit,
-                    label = "CO₂ econo\nmizado",
+                    label = "CO₂\neconomizado",
                     kind = 0,
                     isDark = palette.isDark,
                     modifier = Modifier.weight(1f)
@@ -1150,7 +1152,7 @@ fun EnvironmentalBenefitsCard(energyTotalKwh: Double) {
                     bgColor = palette.envTreesBg,
                     value = PtBrFormat.dec(impact.treesCount, 1),
                     unit = "Árvores",
-                    label = "Plantio\nEquivalente",
+                    label = "Plantio\nequivalente",
                     kind = 1,
                     isDark = palette.isDark,
                     modifier = Modifier.weight(1f)
@@ -1159,7 +1161,7 @@ fun EnvironmentalBenefitsCard(energyTotalKwh: Double) {
                     bgColor = palette.envCoalBg,
                     value = PtBrFormat.dec(impact.coalValue, 2),
                     unit = impact.coalUnit,
-                    label = "Carvão\nEquivalente",
+                    label = "Carvão\nequivalente",
                     kind = 2,
                     isDark = palette.isDark,
                     modifier = Modifier.weight(1f)

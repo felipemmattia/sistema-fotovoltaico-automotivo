@@ -304,7 +304,7 @@ fun OverviewScreen(
                             }
                         )
                         DropdownMenuItem(
-                            text = { Text("Clima local e cidade", color = palette.textPrimary) },
+                            text = { Text("Clima e local do veículo", color = palette.textPrimary) },
                             leadingIcon = { Icon(Icons.Outlined.Cloud, contentDescription = null, tint = palette.cableBlue) },
                             onClick = {
                                 menuExpanded = false
@@ -747,7 +747,7 @@ fun OverviewScreen(
             }
 
             val remKwh = EnergyAnalytics.remainingBatteryKwh(reading?.batterySoc, settings)
-            val etaText = EnergyAnalytics.estimatedFullChargeText(reading, settings)
+            val etaText = EnergyAnalytics.estimatedFullChargeText(reading, settings, weather)
             SolaxCard(onClick = onOpenBattery) {
                 Row(
                     modifier = Modifier
@@ -903,7 +903,7 @@ private fun EnergySummaryGridSection(
                     modifier = Modifier.weight(1f),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("Gerada hoje", fontSize = 13.sp, color = palette.textMuted)
+                    Text("Gerado hoje", fontSize = 13.sp, color = palette.textMuted)
                     Spacer(Modifier.height(6.dp))
                     MetricValueUnitText(
                         value = if (online && reading != null) PtBrFormat.dec(reading.energyToday, 2) else "—",
@@ -921,7 +921,7 @@ private fun EnergySummaryGridSection(
                     modifier = Modifier.weight(1f),
                     horizontalAlignment = Alignment.CenterHorizontally
                 ) {
-                    Text("Pico FV hoje", fontSize = 13.sp, color = palette.textMuted)
+                    Text("Pico solar hoje", fontSize = 13.sp, color = palette.textMuted)
                     Spacer(Modifier.height(6.dp))
                     MetricValueUnitText(
                         value = if (online && reading != null) PtBrFormat.dec(reading.peakPvPower, 1) else "—",
@@ -941,7 +941,7 @@ private fun EnergySummaryGridSection(
                 iconTint = palette.infoTint,
                 value = if (online && reading != null) PtBrFormat.dec(reading.energyTotal, 2) else "—",
                 unit = if (online && reading != null) "kWh" else "",
-                label = "Produzido pela\ncontroladora MPPT",
+                label = "Total gerado\npelo painel solar",
                 modifier = Modifier.weight(1f)
             )
             QuadMetricCard(
@@ -950,7 +950,7 @@ private fun EnergySummaryGridSection(
                 iconTint = palette.neutralIconTint,
                 value = if (online && remKwh != null) PtBrFormat.dec(remKwh, 2) else "—",
                 unit = if (online && remKwh != null) "kWh" else "",
-                label = "Armazenada na\nbateria 80Ah",
+                label = "Carga atual na\nbateria ${settings.batteryCapacityAh.toInt()}Ah",
                 modifier = Modifier.weight(1f)
             )
         }
@@ -974,7 +974,7 @@ private fun EnergySummaryGridSection(
                 iconTint = palette.neutralIconTint,
                 value = if (online && reading != null) PtBrFormat.dec(reading.batteryVoltage, 2) else "—",
                 unit = if (online && reading != null) "V" else "",
-                label = "Tensão atual\nno cofre 12V",
+                label = "Tensão atual da\nbateria ${settings.systemVoltage}V",
                 modifier = Modifier.weight(1f)
             )
         }

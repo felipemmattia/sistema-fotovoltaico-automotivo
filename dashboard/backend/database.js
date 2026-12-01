@@ -21,6 +21,10 @@ if (!fs.existsSync(SETTINGS_FILE)) {
     system_voltage: 12,
     battery_capacity_ah: 80,
     solar_kwp: 0.2,
+    vehicle_city: 'Araraquara',
+    vehicle_region: 'SP',
+    vehicle_lat: -21.7946,
+    vehicle_lon: -48.1756,
     updated_at: new Date().toISOString()
   };
   fs.writeFileSync(SETTINGS_FILE, JSON.stringify(defaultSettings, null, 2));
@@ -126,10 +130,14 @@ class TelemetryDatabase {
       return JSON.parse(data);
     } catch {
       return {
-        vehicle_name: 'Volkswagen Fox',
+        vehicle_name: 'Volkswagen Amarok - Prata',
         system_voltage: 12,
-        battery_capacity_ah: 200,
-        solar_kwp: 0.45
+        battery_capacity_ah: 80,
+        solar_kwp: 0.2,
+        vehicle_city: 'Araraquara',
+        vehicle_region: 'SP',
+        vehicle_lat: -21.7946,
+        vehicle_lon: -48.1756
       };
     }
   }
