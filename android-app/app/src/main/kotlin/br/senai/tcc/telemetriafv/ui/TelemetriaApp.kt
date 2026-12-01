@@ -413,3 +413,31 @@ fun BatteryScreenDarkPreview() {
         )
     }
 }
+
+@Preview(showBackground = true, widthDp = 390, heightDp = 844)
+@Composable
+fun DevicesDarkThemePreview() {
+    val st = samplePreviewState(tab = BottomTab.DEVICE, themeMode = ThemeMode.DARK)
+    TelemetriaFVTheme(themeMode = ThemeMode.DARK) {
+        TelemetriaAppContent(
+            state = st,
+            onSelectTab = {}, onOpenSolar = {}, onOpenBattery = {}, onBack = {},
+            onRefresh = {}, onSelectPeriod = {}, onSaveSettings = {},
+            onSetCustomBackend = {}, onSetLocalBridge = {}, onUpdateSimulator = {}
+        )
+    }
+}
+
+@Preview(showBackground = true, widthDp = 390, heightDp = 844)
+@Composable
+fun IntelligenceDarkThemePreview() {
+    val st = samplePreviewState(tab = BottomTab.INTELLIGENCE, themeMode = ThemeMode.DARK)
+    TelemetriaFVTheme(themeMode = ThemeMode.DARK) {
+        TelemetriaAppContent(
+            state = st,
+            onSelectTab = {}, onOpenSolar = {}, onOpenBattery = {}, onBack = {},
+            onRefresh = {}, onSelectPeriod = {}, onSaveSettings = {},
+            onSetCustomBackend = {}, onSetLocalBridge = {}, onUpdateSimulator = {}
+        )
+    }
+}

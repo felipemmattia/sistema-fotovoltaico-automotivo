@@ -37,6 +37,8 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import br.senai.tcc.telemetriafv.data.PtBrFormat
@@ -45,6 +47,7 @@ import br.senai.tcc.telemetriafv.ui.components.AnimatedSpinIconButton
 import br.senai.tcc.telemetriafv.ui.components.SolaxCard
 import br.senai.tcc.telemetriafv.ui.components.StatusPillBadge
 import br.senai.tcc.telemetriafv.ui.theme.LocalSolaxPalette
+import java.util.Locale
 
 @Composable
 fun DevicesScreen(
@@ -108,19 +111,19 @@ fun DevicesScreen(
             ) {
                 SolaxCard(modifier = Modifier.weight(1f), onClick = onOpenSolar) {
                     Row(
-                        modifier = Modifier.padding(14.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
-                            modifier = Modifier.size(38.dp).clip(CircleShape).background(palette.infoSoftBg),
+                            modifier = Modifier.size(36.dp).clip(CircleShape).background(palette.infoSoftBg),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Outlined.SolarPower, contentDescription = null, tint = palette.infoTint, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Outlined.SolarPower, contentDescription = null, tint = palette.infoTint, modifier = Modifier.size(19.dp))
                         }
-                        Spacer(Modifier.width(10.dp))
+                        Spacer(Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Painel FV", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = palette.textPrimary)
-                            Text("${PtBrFormat.intOrDash(settings.installedSolarWatts)} Wp", fontSize = 12.sp, color = palette.textMuted)
+                            Text("Painel FV", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${PtBrFormat.intOrDash(settings.installedSolarWatts)} Wp", fontSize = 12.sp, color = palette.textMuted, maxLines = 1)
                         }
                         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = palette.textMuted)
                     }
@@ -128,19 +131,19 @@ fun DevicesScreen(
 
                 SolaxCard(modifier = Modifier.weight(1f), onClick = onOpenBattery) {
                     Row(
-                        modifier = Modifier.padding(14.dp),
+                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 14.dp),
                         verticalAlignment = Alignment.CenterVertically
                     ) {
                         Box(
-                            modifier = Modifier.size(38.dp).clip(CircleShape).background(palette.tealSoft),
+                            modifier = Modifier.size(36.dp).clip(CircleShape).background(palette.tealSoft),
                             contentAlignment = Alignment.Center
                         ) {
-                            Icon(Icons.Outlined.BatteryChargingFull, contentDescription = null, tint = palette.teal, modifier = Modifier.size(20.dp))
+                            Icon(Icons.Outlined.BatteryChargingFull, contentDescription = null, tint = palette.teal, modifier = Modifier.size(19.dp))
                         }
-                        Spacer(Modifier.width(10.dp))
+                        Spacer(Modifier.width(8.dp))
                         Column(modifier = Modifier.weight(1f)) {
-                            Text("Bateria", fontWeight = FontWeight.Bold, fontSize = 14.sp, color = palette.textPrimary)
-                            Text("${settings.systemVoltage}V · ${settings.batteryCapacityAh.toInt()}Ah", fontSize = 12.sp, color = palette.textMuted)
+                            Text("Bateria", fontWeight = FontWeight.Bold, fontSize = 13.5.sp, color = palette.textPrimary, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                            Text("${settings.systemVoltage}V · ${settings.batteryCapacityAh.toInt()}Ah", fontSize = 12.sp, color = palette.textMuted, maxLines = 1)
                         }
                         Icon(Icons.AutoMirrored.Rounded.KeyboardArrowRight, contentDescription = null, tint = palette.textMuted)
                     }
@@ -182,9 +185,9 @@ fun DevicesScreen(
                     Text("Diagnóstico de Hardware (0x3200–0x3202)", fontSize = 16.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
                     Spacer(Modifier.height(10.dp))
 
-                    val hexBat = if (online && reading != null) "0x%04X".format(reading.batteryStatus and 0xFFFF) else "—"
-                    val hexChg = if (online && reading != null) "0x%04X".format(reading.chargingStatus and 0xFFFF) else "—"
-                    val hexDis = if (online && reading != null) "0x%04X".format(reading.dischargingStatus and 0xFFFF) else "—"
+                    val hexBat = if (online && reading != null) "0x%04X".format(Locale.US, reading.batteryStatus and 0xFFFF) else "—"
+                    val hexChg = if (online && reading != null) "0x%04X".format(Locale.US, reading.chargingStatus and 0xFFFF) else "—"
+                    val hexDis = if (online && reading != null) "0x%04X".format(Locale.US, reading.dischargingStatus and 0xFFFF) else "—"
 
                     DeviceKeyValRow("Reg. 0x3200 (Status Bateria)", hexBat)
                     DeviceKeyValRow("Reg. 0x3201 (Status Carregador)", hexChg)
@@ -209,7 +212,7 @@ fun DevicesScreen(
                         }
                     } else {
                         errs.forEach { al ->
-                            val isErr = al.severity == "error"
+                            val isErr = al.severity.equals("error", ignoreCase = true)
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -298,6 +301,7 @@ private fun DeviceKeyValRow(label: String, value: String) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(text = label, fontSize = 13.sp, color = palette.textMuted, modifier = Modifier.weight(1.1f))
-        Text(text = value, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.textPrimary)
+        Spacer(Modifier.width(8.dp))
+        Text(text = value, fontSize = 13.sp, fontWeight = FontWeight.SemiBold, color = palette.textPrimary, textAlign = TextAlign.End)
     }
 }

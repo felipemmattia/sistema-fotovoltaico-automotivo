@@ -20,6 +20,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
@@ -60,6 +61,7 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.VerticalDivider
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -189,22 +191,34 @@ fun OverviewScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .statusBarsPadding()
-                .padding(horizontal = 18.dp, vertical = 10.dp)
+                .padding(horizontal = 16.dp, vertical = 10.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Text(
-                    text = settings.vehicleName.uppercase(),
-                    color = palette.textPrimary,
-                    fontSize = 19.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    modifier = Modifier.weight(1f)
-                )
+                val titleUpper = settings.vehicleName.uppercase()
+                var titleScaleFactor by remember(titleUpper) { mutableFloatStateOf(1f) }
+                BoxWithConstraints(modifier = Modifier.weight(1f)) {
+                    val baseTitleSp = (maxWidth.value / (titleUpper.length.coerceAtLeast(1) * 0.655f))
+                        .coerceIn(13.0f, 17.5f)
+                    Text(
+                        text = titleUpper,
+                        color = palette.textPrimary,
+                        fontSize = (baseTitleSp * titleScaleFactor).coerceAtLeast(12.0f).sp,
+                        letterSpacing = (-0.25).sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        onTextLayout = { result ->
+                            if (result.hasVisualOverflow && titleScaleFactor > 0.78f) {
+                                titleScaleFactor *= 0.95f
+                            }
+                        }
+                    )
+                }
 
                 Spacer(Modifier.width(8.dp))
 
@@ -215,12 +229,12 @@ fun OverviewScreen(
                     }
                 )
 
-                Spacer(Modifier.width(8.dp))
+                Spacer(Modifier.width(6.dp))
 
                 Box {
                     Box(
                         modifier = Modifier
-                            .size(32.dp)
+                            .size(31.dp)
                             .clip(CircleShape)
                             .border(1.5.dp, palette.textPrimary, CircleShape)
                             .pressableScale(pressedScale = 0.88f) { menuExpanded = true },

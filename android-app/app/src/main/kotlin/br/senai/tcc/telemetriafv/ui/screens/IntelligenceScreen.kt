@@ -37,6 +37,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import br.senai.tcc.telemetriafv.data.EnergyAnalytics
@@ -45,6 +46,7 @@ import br.senai.tcc.telemetriafv.ui.AppUiState
 import br.senai.tcc.telemetriafv.ui.components.EnvironmentalBenefitsCard
 import br.senai.tcc.telemetriafv.ui.components.SolaxCard
 import br.senai.tcc.telemetriafv.ui.theme.LocalSolaxPalette
+import java.util.Locale
 
 @Composable
 fun IntelligenceScreen(
@@ -182,7 +184,7 @@ fun IntelligenceScreen(
                         label = "Compensação Térmica NTC (-3 mV/°C/2V)",
                         value = if (online && reading != null) {
                             val deltaMv = (reading.externalTemp - 25.0) * -3.0 * (settings.systemVoltage / 2.0)
-                            "%+.0f mV (${PtBrFormat.dec(reading.externalTemp, 1)} °C)".format(deltaMv)
+                            "%+.0f mV (${PtBrFormat.dec(reading.externalTemp, 1)} °C)".format(Locale.US, deltaMv)
                         } else "—"
                     )
                 }
@@ -261,6 +263,7 @@ private fun IntelMetricRow(label: String, value: String) {
         verticalAlignment = Alignment.CenterVertically
     ) {
         Text(label, fontSize = 13.sp, color = palette.textMuted, modifier = Modifier.weight(1f))
-        Text(value, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary)
+        Spacer(Modifier.width(8.dp))
+        Text(value, fontSize = 13.sp, fontWeight = FontWeight.Bold, color = palette.textPrimary, textAlign = TextAlign.End)
     }
 }

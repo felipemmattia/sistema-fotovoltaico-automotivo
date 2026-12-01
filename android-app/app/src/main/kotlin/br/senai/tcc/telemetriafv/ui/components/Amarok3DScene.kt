@@ -25,20 +25,18 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.CornerRadius
 import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Rect
-import androidx.compose.ui.geometry.RoundRect
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.FilterQuality
 import androidx.compose.ui.graphics.ImageBitmap
 import androidx.compose.ui.graphics.Path
-import androidx.compose.ui.graphics.PathOperation
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.StrokeJoin
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.drawscope.clipPath
+import androidx.compose.ui.graphics.drawscope.withTransform
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalInspectionMode
@@ -935,8 +933,8 @@ private fun DrawScope.drawWeatherEnvironmentBackdrop(
         drawRect(
             brush = Brush.verticalGradient(
                 0.00f to Color.Transparent,
-                0.18f to topSkyTint,
-                0.48f to midSkyTint,
+                0.26f to topSkyTint.copy(alpha = topSkyTint.alpha * 0.82f),
+                0.54f to midSkyTint,
                 1.00f to Color.Transparent,
                 startY = 0f,
                 endY = h * 0.80f
@@ -1051,28 +1049,28 @@ private fun DrawScope.drawThunderstormBolts(
 ) {
     val mainBoltPts = if (!secondaryBolt) {
         listOf(
-            Offset(274f, 224f),
-            Offset(261f, 244f),
-            Offset(272f, 256f),
-            Offset(252f, 282f),
-            Offset(262f, 293f),
-            Offset(244f, 320f)
+            Offset(266f, 224f),
+            Offset(253f, 244f),
+            Offset(265f, 256f),
+            Offset(246f, 282f),
+            Offset(256f, 293f),
+            Offset(239f, 320f)
         )
     } else {
         listOf(
-            Offset(482f, 246f),
-            Offset(469f, 268f),
-            Offset(478f, 282f),
-            Offset(460f, 308f),
-            Offset(468f, 322f),
-            Offset(451f, 348f)
+            Offset(502f, 248f),
+            Offset(489f, 269f),
+            Offset(498f, 283f),
+            Offset(480f, 308f),
+            Offset(488f, 322f),
+            Offset(472f, 346f)
         )
     }
 
     val branchPts = if (!secondaryBolt) {
-        listOf(Offset(261f, 244f), Offset(242f, 263f), Offset(232f, 280f))
+        listOf(Offset(253f, 244f), Offset(234f, 263f), Offset(224f, 280f))
     } else {
-        listOf(Offset(469f, 268f), Offset(490f, 288f), Offset(499f, 304f))
+        listOf(Offset(489f, 269f), Offset(510f, 288f), Offset(519f, 304f))
     }
 
     fun strokeBolt(pts: List<Offset>, coreWidth: Float) {
@@ -1828,8 +1826,9 @@ private fun DrawScope.drawReactiveCableChannel(
 }
 
 /**
- * Nuvens volumétricas 3D com alto contraste e escurecimento progressivo conforme a cobertura
- * (ex.: veículo em local coberto / 0 W ou 100% nublado) e conforme a severidade climática (chuva/trovoada).
+ * Nuvens volumétricas estratificadas e largas com bordas atmosféricas suaves (sem recortes duros)
+ * e escurecimento progressivo conforme a cobertura (ex.: veículo em local coberto / 0 W ou 100% nublado)
+ * e severidade climática (chuva/trovoada), posicionadas sem colidir com os cards flutuantes.
  */
 private fun DrawScope.drawWeatherReactiveClouds(
     pt: (Float, Float) -> Offset,
@@ -1840,153 +1839,220 @@ private fun DrawScope.drawWeatherReactiveClouds(
     lightningFlash: Float,
     isDarkTheme: Boolean
 ) {
-    val driftPx = sin(driftPhase) * 12f
-    val driftPy = cos(driftPhase * 0.7f) * 2.4f
-
-    // 5 formações volumétricas estratificadas sobre o céu, destacando-se com clareza
-    val formations = listOf(
-        Triple(Offset(262f + driftPx, 218f + driftPy), 1.18f, (cloudFactor / 0.45f).coerceIn(0f, 1f)),
-        Triple(Offset(186f - driftPx * 0.70f, 232f - driftPy * 0.45f), 0.98f, ((cloudFactor - 0.14f) / 0.46f).coerceIn(0f, 1f)),
-        Triple(Offset(486f + driftPx * 0.60f, 240f + driftPy * 0.50f), 1.02f, ((cloudFactor - 0.28f) / 0.48f).coerceIn(0f, 1f)),
-        Triple(Offset(332f - driftPx * 0.50f, 204f + driftPy * 0.35f), 1.04f, ((cloudFactor - 0.45f) / 0.42f).coerceIn(0f, 1f)),
-        Triple(Offset(122f + driftPx * 0.45f, 214f - driftPy * 0.30f), 0.90f, ((cloudFactor - 0.58f) / 0.38f).coerceIn(0f, 1f))
-    )
-
+    val driftPx = sin(driftPhase) * 7.5f
+    val driftPy = cos(driftPhase * 0.7f) * 1.6f
     val dark = cloudDarkness.coerceIn(0f, 1f)
+    val cover = cloudFactor.coerceIn(0f, 1f)
 
-    // Gradiente de cores da nuvem: de prata-azulado definido (poucas nuvens) até cinza-chumbo/antracite (100% nublado / tempestade)
-    val cloudHighlight = if (isDarkTheme) {
-        lerp(Color(0xFFCBD5E1), Color(0xFF475569), dark)
+    // Paleta atmosférica progressiva: prata-azulado definido (poucas nuvens) -> chumbo/antracite profundo (coberto/tempestade)
+    val cloudCrest = if (isDarkTheme) {
+        lerp(Color(0xFFE2E8F0), Color(0xFF62768F), dark)
     } else {
-        lerp(Color(0xFFF1F5F9), Color(0xFF64748B), dark)
+        lerp(Color(0xFFF8FAFC), Color(0xFF6B7D93), dark)
     }
     val cloudBody = if (isDarkTheme) {
-        lerp(Color(0xFF94A3B8), Color(0xFF334155), dark)
+        lerp(Color(0xFF94A3B8), Color(0xFF33455C), dark)
     } else {
-        lerp(Color(0xFFCBD5E1), Color(0xFF475569), dark)
+        lerp(Color(0xFFCBD5E1), Color(0xFF3F5066), dark)
     }
-    val cloudBelly = if (isDarkTheme) {
-        lerp(Color(0xFF64748B), Color(0xFF1E293B), dark)
+    val cloudUnderside = if (isDarkTheme) {
+        lerp(Color(0xFF475569), Color(0xFF131F31), dark)
     } else {
-        lerp(Color(0xFF94A3B8), Color(0xFF27364B), dark)
+        lerp(Color(0xFF8395AA), Color(0xFF1D2B3E), dark)
     }
-    val cloudDeepCore = if (isDarkTheme) {
-        lerp(Color(0xFF475569), Color(0xFF0F172A), dark)
+    val cloudDeepShadow = if (isDarkTheme) {
+        lerp(Color(0xFF1E293B), Color(0xFF070E1A), dark)
     } else {
-        lerp(Color(0xFF64748B), Color(0xFF1E293B), dark)
+        lerp(Color(0xFF5A6D84), Color(0xFF101B2B), dark)
     }
 
-    val lobes = listOf(
-        Triple(-1.02f, 0.16f, 0.84f),
-        Triple(-0.46f, -0.18f, 1.10f),
-        Triple(0.20f, -0.24f, 1.18f),
-        Triple(0.92f, 0.14f, 0.88f),
-        Triple(-0.12f, 0.18f, 1.00f),
-        Triple(0.48f, 0.18f, 0.94f)
+    fun drawEllipticalBillow(
+        center: Offset,
+        radiusY: Float,
+        stretchX: Float,
+        color: Color,
+        peakAlpha: Float,
+        coreHold: Float = 0.62f
+    ) {
+        if (peakAlpha <= 0.01f || radiusY <= 1f) return
+        val a = peakAlpha.coerceIn(0f, 0.98f)
+        val midStop = (coreHold + (1f - coreHold) * 0.45f).coerceIn(0.55f, 0.86f)
+        val edgeStop = (coreHold + (1f - coreHold) * 0.78f).coerceIn(0.75f, 0.95f)
+        withTransform({
+            scale(scaleX = stretchX, scaleY = 1f, pivot = center)
+        }) {
+            drawCircle(
+                brush = Brush.radialGradient(
+                    0.00f to color.copy(alpha = a),
+                    coreHold to color.copy(alpha = a * 0.93f),
+                    midStop to color.copy(alpha = a * 0.66f),
+                    edgeStop to color.copy(alpha = a * 0.25f),
+                    1.00f to Color.Transparent,
+                    center = center,
+                    radius = radiusY
+                ),
+                radius = radiusY,
+                center = center
+            )
+        }
+    }
+
+    data class CloudBillowSpec(
+        val refX: Float,
+        val refY: Float,
+        val ryRef: Float,
+        val stretchX: Float,
+        val threshold: Float,
+        val span: Float,
+        val hasCrest: Boolean = true
     )
 
-    for ((idx, item) in formations.withIndex()) {
-        val (anchorRef, mul, vis) = item
+    // Formação principal esquerda-central (cúpulas cumulus esculpidas sobre base larga, acima de "Bateria >" e antes de "Solar >")
+    // + formação secundária estratocúmulo à direita do card "Solar >" (x >= 460)
+    val billows = listOf(
+        // Pontes horizontais largas da base unificada (garantem continuidade larga sem bolas soltas)
+        CloudBillowSpec(158f - driftPx * 0.45f, 211f - driftPy * 0.30f, 15.5f, 3.10f, 0.14f, 0.44f, hasCrest = false),
+        CloudBillowSpec(246f + driftPx * 0.70f, 214f + driftPy * 0.50f, 16.5f, 3.15f, 0.00f, 0.40f, hasCrest = false),
+        // Cúpulas cumulus arredondadas de alturas variadas (perfil natural de nuvem)
+        CloudBillowSpec(106f + driftPx * 0.45f, 208f - driftPy * 0.30f, 16.5f, 1.28f, 0.28f, 0.44f, hasCrest = true),
+        CloudBillowSpec(140f - driftPx * 0.55f, 200f - driftPy * 0.40f, 23.0f, 1.22f, 0.16f, 0.44f, hasCrest = true),
+        CloudBillowSpec(179f - driftPx * 0.40f, 203f + driftPy * 0.35f, 21.5f, 1.26f, 0.10f, 0.42f, hasCrest = true),
+        CloudBillowSpec(220f + driftPx * 0.80f, 193f + driftPy * 0.65f, 27.5f, 1.18f, 0.00f, 0.38f, hasCrest = true),
+        CloudBillowSpec(262f + driftPx * 0.90f, 198f + driftPy * 0.75f, 25.5f, 1.22f, 0.04f, 0.40f, hasCrest = true),
+        CloudBillowSpec(296f + driftPx * 0.60f, 207f + driftPy * 0.45f, 18.5f, 1.25f, 0.18f, 0.44f, hasCrest = true),
+        CloudBillowSpec(320f + driftPx * 0.45f, 213f + driftPy * 0.35f, 13.5f, 1.28f, 0.24f, 0.44f, hasCrest = false),
+        // Formação secundária à direita do card "Solar >"
+        CloudBillowSpec(508f + driftPx * 0.50f, 247f + driftPy * 0.35f, 12.5f, 2.55f, 0.30f, 0.44f, hasCrest = false),
+        CloudBillowSpec(484f + driftPx * 0.55f, 243f + driftPy * 0.40f, 15.0f, 1.26f, 0.34f, 0.44f, hasCrest = true),
+        CloudBillowSpec(509f + driftPx * 0.50f, 236f + driftPy * 0.45f, 20.5f, 1.20f, 0.30f, 0.44f, hasCrest = true),
+        CloudBillowSpec(534f - driftPx * 0.40f, 244f - driftPy * 0.30f, 15.0f, 1.25f, 0.42f, 0.42f, hasCrest = true)
+    )
+
+    val densityBoost = 0.85f + 0.13f * dark
+
+    // Passo 1: Sombra atmosférica difusa sob a base plana das nuvens
+    val mainVis = (cover / 0.40f).coerceIn(0f, 1f)
+    if (mainVis > 0.02f) {
+        drawEllipticalBillow(
+            center = pt(214f + driftPx * 0.45f, 223f + driftPy * 0.4f),
+            radiusY = 18f * scale * (0.85f + 0.15f * mainVis),
+            stretchX = 5.4f,
+            color = cloudDeepShadow,
+            peakAlpha = mainVis * (if (isDarkTheme) 0.48f else 0.36f) * (0.55f + 0.45f * dark),
+            coreHold = 0.32f
+        )
+    }
+    val rightVis = ((cover - 0.30f) / 0.44f).coerceIn(0f, 1f)
+    if (rightVis > 0.02f) {
+        drawEllipticalBillow(
+            center = pt(510f + driftPx * 0.4f, 255f + driftPy * 0.35f),
+            radiusY = 13f * scale * (0.85f + 0.15f * rightVis),
+            stretchX = 3.1f,
+            color = cloudDeepShadow,
+            peakAlpha = rightVis * (if (isDarkTheme) 0.46f else 0.34f) * (0.55f + 0.45f * dark),
+            coreHold = 0.32f
+        )
+    }
+
+    // Passo 2: Massa volumétrica unificada de cúpulas cumulus + base estratiforme (sem costuras internas!)
+    for (b in billows) {
+        val vis = ((cover - b.threshold) / b.span).coerceIn(0f, 1f)
         if (vis <= 0.02f) continue
-        val c = pt(anchorRef.x, anchorRef.y)
-        val r = 27f * scale * mul * (0.86f + 0.16f * vis)
-        val alpha = (vis * (0.84f + 0.13f * dark)).coerceIn(0f, 0.96f)
-
-        // 1. Sombra atmosférica macia sob a base plana da nuvem
-        drawOval(
-            brush = Brush.radialGradient(
-                colors = listOf(
-                    cloudDeepCore.copy(alpha = alpha * 0.58f),
-                    cloudBelly.copy(alpha = alpha * 0.24f),
-                    Color.Transparent
-                ),
-                center = Offset(c.x, c.y + r * 0.56f),
-                radius = r * 1.95f
-            ),
-            topLeft = Offset(c.x - r * 1.95f, c.y + r * 0.12f),
-            size = Size(r * 3.90f, r * 0.88f)
+        val c = pt(b.refX, b.refY)
+        val ry = b.ryRef * scale * (0.86f + 0.14f * vis)
+        drawEllipticalBillow(
+            center = c,
+            radiusY = ry,
+            stretchX = b.stretchX,
+            color = cloudBody,
+            peakAlpha = vis * 0.92f * densityBoost,
+            coreHold = 0.64f
         )
+    }
 
-        // 2. Silhueta contínua unificada de cumulus/cumulonimbus via União Booleana (zero costuras internas!)
-        var cloudSilhouette = Path().apply {
-            addRoundRect(
-                RoundRect(
-                    rect = Rect(
-                        left = c.x - r * 1.62f,
-                        top = c.y - r * 0.14f,
-                        right = c.x + r * 1.62f,
-                        bottom = c.y + r * 0.58f
-                    ),
-                    cornerRadius = CornerRadius(r * 0.42f, r * 0.42f)
-                )
+    // Passo 3: Base inferior escura e pesada (contraste nítido em local coberto / 100% nublado / tempestade)
+    val bellyBands = listOf(
+        Triple(Offset(156f - driftPx * 0.35f, 214f), Offset(14.5f, 3.65f), ((cover - 0.14f) / 0.44f).coerceIn(0f, 1f)),
+        Triple(Offset(250f + driftPx * 0.65f, 217f), Offset(16.0f, 3.55f), (cover / 0.40f).coerceIn(0f, 1f)),
+        Triple(Offset(509f + driftPx * 0.45f, 250f), Offset(12.0f, 2.95f), rightVis)
+    )
+    for ((refPos, dims, vis) in bellyBands) {
+        if (vis <= 0.02f) continue
+        val c = pt(refPos.x, refPos.y)
+        drawEllipticalBillow(
+            center = c,
+            radiusY = dims.x * scale * (0.86f + 0.14f * vis),
+            stretchX = dims.y,
+            color = cloudUnderside,
+            peakAlpha = vis * (0.82f + 0.16f * dark),
+            coreHold = 0.50f
+        )
+        if (dark > 0.32f) {
+            drawEllipticalBillow(
+                center = Offset(c.x, c.y + 3.8f * scale),
+                radiusY = dims.x * 0.72f * scale,
+                stretchX = dims.y * 1.04f,
+                color = cloudDeepShadow,
+                peakAlpha = vis * ((dark - 0.18f) / 0.82f).coerceIn(0f, 1f) * 0.76f,
+                coreHold = 0.42f
             )
         }
-        val domes = listOf(
-            Triple(-1.02f, 0.08f, 0.62f),
-            Triple(-0.48f, -0.26f, 0.86f),
-            Triple(0.18f, -0.34f, 0.94f),
-            Triple(0.84f, 0.02f, 0.68f),
-            Triple(1.24f, 0.18f, 0.48f)
-        )
-        for ((dxLobe, dyLobe, radMul) in domes) {
-            val rad = r * radMul
-            val cxLobe = c.x + dxLobe * r
-            val cyLobe = c.y + dyLobe * r
-            val domePath = Path().apply {
-                addOval(Rect(cxLobe - rad, cyLobe - rad, cxLobe + rad, cyLobe + rad))
-            }
-            val merged = Path()
-            merged.op(cloudSilhouette, domePath, PathOperation.Union)
-            cloudSilhouette = merged
-        }
+    }
 
-        drawPath(
-            path = cloudSilhouette,
-            brush = Brush.verticalGradient(
-                colors = listOf(
-                    cloudHighlight.copy(alpha = alpha * 0.95f),
-                    cloudBody.copy(alpha = alpha * 0.96f),
-                    cloudBelly.copy(alpha = alpha * 0.96f),
-                    cloudDeepCore.copy(alpha = alpha * 0.94f)
+    // Passo 4: Cristas superiores esculpidas com transição difusa contínua (relevo 3D sem pontos marcados)
+    for (b in billows) {
+        if (!b.hasCrest) continue
+        val vis = ((cover - b.threshold) / b.span).coerceIn(0f, 1f)
+        if (vis <= 0.02f) continue
+        val crestCenter = pt(b.refX - 2.5f, b.refY - b.ryRef * 0.32f)
+        val crestRy = b.ryRef * 0.74f * scale * (0.86f + 0.14f * vis)
+        val crestAlpha = vis * (if (isDarkTheme) 0.44f else 0.50f) * (1f - dark * 0.26f)
+        drawEllipticalBillow(
+            center = crestCenter,
+            radiusY = crestRy,
+            stretchX = b.stretchX * 1.12f,
+            color = cloudCrest,
+            peakAlpha = crestAlpha,
+            coreHold = 0.14f
+        )
+    }
+
+    // Passo 5: Iluminação elétrica interna difusa no ventre das nuvens durante trovoadas!
+    if (lightningFlash > 0.05f && mainVis > 0.1f) {
+        val mainGlowCenter = pt(264f + driftPx * 0.7f, 216f + driftPy * 0.6f)
+        withTransform({
+            scale(scaleX = 1.95f, scaleY = 1f, pivot = mainGlowCenter)
+        }) {
+            val glowR = 32f * scale
+            drawCircle(
+                brush = Brush.radialGradient(
+                    0.00f to Color(0xFFFEF9C3).copy(alpha = 0.68f * lightningFlash * mainVis),
+                    0.42f to Color(0xFFFDE047).copy(alpha = 0.42f * lightningFlash * mainVis),
+                    0.75f to Color(0xFF7DD3FC).copy(alpha = 0.24f * lightningFlash * mainVis),
+                    1.00f to Color.Transparent,
+                    center = mainGlowCenter,
+                    radius = glowR
                 ),
-                startY = c.y - r * 1.28f,
-                endY = c.y + r * 0.62f
+                radius = glowR,
+                center = mainGlowCenter
             )
-        )
-
-        // 3. Relevo volumétrico suave iluminando as cristas superiores dentro da silhueta da nuvem
-        clipPath(cloudSilhouette) {
-            for ((ox, oy, rr) in lobes.take(3)) {
-                val crestCenter = Offset(c.x + ox * r * 0.78f, c.y + (oy - 0.34f) * r)
-                val rad = r * rr * 0.82f
+        }
+        if (rightVis > 0.1f) {
+            val rightGlowCenter = pt(504f + driftPx * 0.5f, 246f + driftPy * 0.4f)
+            withTransform({
+                scale(scaleX = 1.75f, scaleY = 1f, pivot = rightGlowCenter)
+            }) {
+                val glowR = 22f * scale
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(
-                            Color.White.copy(alpha = alpha * (if (isDarkTheme) 0.18f else 0.32f) * (1f - dark * 0.45f)),
-                            Color.Transparent
-                        ),
-                        center = crestCenter,
-                        radius = rad
+                        0.00f to Color(0xFFFEF08A).copy(alpha = 0.48f * lightningFlash * rightVis),
+                        0.55f to Color(0xFF93C5FD).copy(alpha = 0.25f * lightningFlash * rightVis),
+                        1.00f to Color.Transparent,
+                        center = rightGlowCenter,
+                        radius = glowR
                     ),
-                    radius = rad,
-                    center = crestCenter
-                )
-            }
-
-            // 4. Iluminação elétrica interna nas nuvens durante trovoada!
-            if (lightningFlash > 0.05f && (idx == 0 || idx == 2 || idx == 3)) {
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(
-                            Color(0xFFFEF08A).copy(alpha = 0.55f * lightningFlash * vis),
-                            Color(0xFF93C5FD).copy(alpha = 0.42f * lightningFlash * vis),
-                            Color.Transparent
-                        ),
-                        center = Offset(c.x, c.y + r * 0.25f),
-                        radius = r * 1.40f
-                    ),
-                    radius = r * 1.40f,
-                    center = Offset(c.x, c.y + r * 0.25f)
+                    radius = glowR,
+                    center = rightGlowCenter
                 )
             }
         }

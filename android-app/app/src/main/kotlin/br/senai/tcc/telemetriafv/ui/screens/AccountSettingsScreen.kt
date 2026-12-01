@@ -164,6 +164,8 @@ fun AccountSettingsScreen(
                     Text("Tema do aplicativo", fontSize = 13.sp, color = palette.textMuted)
                     Spacer(Modifier.height(8.dp))
 
+                    val primaryActionFill = if (palette.isDark) Color(0xFF13A388) else palette.teal
+
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         horizontalArrangement = Arrangement.spacedBy(8.dp)
@@ -171,7 +173,7 @@ fun AccountSettingsScreen(
                         ThemeMode.entries.forEach { mode ->
                             val selected = state.repo.themeMode == mode
                             val bg by animateColorAsState(
-                                targetValue = if (selected) palette.teal else palette.cardSubtleFill,
+                                targetValue = if (selected) primaryActionFill else palette.cardSubtleFill,
                                 animationSpec = tween(220),
                                 label = "themeSegBg_${mode.name}"
                             )
@@ -231,19 +233,16 @@ fun AccountSettingsScreen(
                                 weatherCity = ""
                                 onSaveCustomWeatherCity("")
                             },
-                            modifier = Modifier.weight(1f).pressableScale(pressedScale = 0.96f) {
-                                weatherCity = ""
-                                onSaveCustomWeatherCity("")
-                            }
+                            modifier = Modifier.weight(1f)
                         ) {
                             Text("IP / GPS Auto", color = palette.textPrimary, fontSize = 13.sp)
                         }
                         Button(
                             onClick = { onSaveCustomWeatherCity(weatherCity) },
-                            colors = ButtonDefaults.buttonColors(containerColor = palette.teal),
+                            colors = ButtonDefaults.buttonColors(containerColor = primaryActionFill),
                             modifier = Modifier.weight(1f)
                         ) {
-                            Text("Atualizar Clima", color = Color.White, fontSize = 13.sp)
+                            Text("Atualizar Clima", color = Color.White, fontWeight = FontWeight.SemiBold, fontSize = 13.sp)
                         }
                     }
                 }
@@ -296,11 +295,12 @@ fun AccountSettingsScreen(
 
                     Text("Tensão nominal do sistema", fontSize = 13.sp, color = palette.textMuted)
                     Spacer(Modifier.height(6.dp))
+                    val vehicleActionFill = if (palette.isDark) Color(0xFF13A388) else palette.teal
                     Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                         listOf(12, 24).forEach { v ->
                             val selected = sysVoltage == v
                             val vBg by animateColorAsState(
-                                targetValue = if (selected) palette.teal else palette.cardSubtleFill,
+                                targetValue = if (selected) vehicleActionFill else palette.cardSubtleFill,
                                 animationSpec = tween(200),
                                 label = "voltBg_$v"
                             )
@@ -341,7 +341,7 @@ fun AccountSettingsScreen(
                             onSaveSettings(newSettings)
                             savedBanner = true
                         },
-                        colors = ButtonDefaults.buttonColors(containerColor = palette.teal),
+                        colors = ButtonDefaults.buttonColors(containerColor = vehicleActionFill),
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth().height(46.dp)
                     ) {

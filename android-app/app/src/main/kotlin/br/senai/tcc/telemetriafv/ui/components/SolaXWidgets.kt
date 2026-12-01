@@ -173,7 +173,7 @@ fun AnimatedThemeToggleButton(
 
     Box(
         modifier = modifier
-            .size(32.dp)
+            .size(31.dp)
             .clip(CircleShape)
             .background(bgCol)
             .border(1.3.dp, palette.borderSubtle, CircleShape)

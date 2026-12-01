@@ -388,5 +388,43 @@ class TelemetryAnalyticsTest {
         assertEquals(WeatherCondition.THUNDERSTORM, stormSimState.activeWeather.condition)
         assertEquals("Curitiba, PR", stormSimState.activeWeather.shortLocationLabel)
     }
+
+    @Test
+    fun edgeCases_weatherBoundariesNightModeAndCablePathExtremesAreSafe() {
+        // Empty / blank city & region fallback
+        val emptyCity = LocalWeather(cityName = "  ", regionCode = "")
+        assertEquals("Clima local", emptyCity.shortLocationLabel)
+
+        // Night + fog + extreme wind clamping
+        val nightFog = LocalWeather(
+            condition = WeatherCondition.FOG,
+            cloudCoverPercent = -40,
+            windSpeedKmh = 999.0,
+            isDay = false,
+            isLiveFetched = true
+        )
+        val nightMetrics = AmarokSceneLogic.computeSceneMetrics(
+            online = false,
+            reading = null,
+            installedSolarWatts = 0.0,
+            weather = nightFog
+        )
+        assertTrue(nightMetrics.isNight)
+        assertTrue(nightMetrics.isFoggy)
+        assertEquals(1.0f, nightMetrics.windFactor, 0.001f)
+        assertTrue(nightMetrics.cloudFactor in 0.80f..1.0f)
+        assertTrue(nightMetrics.cloudDarkness in 0.58f..1.0f)
+
+        // PrecomputedCablePath boundary safety on empty, single-point, and out-of-range distances
+        val emptyPath = PrecomputedCablePath(emptyList())
+        assertEquals(Offset.Zero, emptyPath.sampleAtDistance(10f).first)
+
+        val singlePt = PrecomputedCablePath(listOf(Offset(42f, 99f)))
+        assertEquals(Offset(42f, 99f), singlePt.sampleAtDistance(-5f).first)
+
+        val batOuter = PrecomputedCablePath(CABLE_BAT_OUTER_RAW)
+        assertEquals(CABLE_BAT_OUTER_RAW.first(), batOuter.sampleAtDistance(-100f).first)
+        assertEquals(CABLE_BAT_OUTER_RAW.last(), batOuter.sampleAtDistance(batOuter.totalLength + 500f).first)
+    }
 }
 
