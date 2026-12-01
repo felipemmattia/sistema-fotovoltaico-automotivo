@@ -232,7 +232,16 @@ object EnergyAnalytics {
         if (reading == null || !reading.online) return "Aguardando telemetria ao vivo"
         val soc = reading.batterySoc.coerceIn(0.0, 100.0)
         if (soc >= 99.5) return "Carga completa atingida (100%)"
-        val power = max(reading.batteryPower, reading.pvPower * 0.94)
+        val hasCtrlBlock = reading.controllerErrors.any {
+            it.code.equals("CTRL_FAULT", ignoreCase = true) ||
+                it.code.equals("CHG_MOSFET_OPEN", ignoreCase = true)
+        }
+        val power = when {
+            hasCtrlBlock -> 0.0
+            reading.batteryPower >= 1.0 -> reading.batteryPower
+            reading.batteryCurrent > 0.05 && reading.batteryVoltage > 0.5 -> reading.batteryCurrent * reading.batteryVoltage
+            else -> 0.0
+        }
         if (power < 1.0) return "Em espera solar (sem geração ativa)"
         val totalWh = settings.batteryCapacityAh * settings.systemVoltage
         val remainingWh = totalWh * (1.0 - soc / 100.0)
@@ -245,8 +254,12 @@ object EnergyAnalytics {
 
     fun batteryStateTitle(reading: TelemetryReading?): String {
         if (reading == null || !reading.online) return "Sistema offline"
+        val isReceivingCharge = reading.batteryPower >= 1.5 || reading.batteryCurrent > 0.08
         return when {
-            reading.batteryPower >= 2.0 || reading.pvPower >= 2.0 -> {
+            isReceivingCharge && reading.batterySoc >= 99.5 &&
+                reading.controllerErrors.none { it.code.equals("BAT_OVERVOLT", ignoreCase = true) } ->
+                "Bateria em flutuação"
+            isReceivingCharge -> {
                 val stg = reading.chargingStage
                 if (!stg.isNullOrBlank()) "Carregando · $stg" else "Bateria carregando"
             }

@@ -348,12 +348,13 @@ fun AccountSettingsScreen(
                     }
 
                     if (state.simulator.enabled) {
+                        val maxPvSim = state.repo.settings.installedSolarWatts.toFloat().coerceAtLeast(200f)
                         Spacer(Modifier.height(12.dp))
-                        Text("Potência Solar FV: ${PtBrFormat.intOrDash(state.simulator.simulatedPvWatts.toDouble())} W", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = NavyPrimary)
+                        Text("Potência Solar FV: ${PtBrFormat.intOrDash(state.simulator.simulatedPvWatts.toDouble())} W / ${PtBrFormat.intOrDash(state.repo.settings.installedSolarWatts)} Wp", fontSize = 12.sp, fontWeight = FontWeight.SemiBold, color = NavyPrimary)
                         Slider(
-                            value = state.simulator.simulatedPvWatts,
+                            value = state.simulator.simulatedPvWatts.coerceIn(0f, maxPvSim),
                             onValueChange = { onUpdateSimulator(true, it, state.simulator.simulatedSocPercent, state.simulator.simulatedTempC, state.simulator.simulatedAlert) },
-                            valueRange = 0f..200f,
+                            valueRange = 0f..maxPvSim,
                             colors = SliderDefaults.colors(thumbColor = SolaxTeal, activeTrackColor = SolaxTeal)
                         )
 

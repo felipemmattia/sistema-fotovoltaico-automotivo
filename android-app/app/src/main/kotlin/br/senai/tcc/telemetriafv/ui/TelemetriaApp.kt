@@ -249,6 +249,28 @@ fun OverviewBatteryOverchargeAlertPreview() {
 
 @Preview(showBackground = true, widthDp = 390, heightDp = 844)
 @Composable
+fun OverviewSolarAndMpptAlertPreview() {
+    TelemetriaFVTheme {
+        TelemetriaAppContent(
+            state = samplePreviewState(
+                pvPower = 95.0,
+                batteryPower = 0.0,
+                soc = 54.0,
+                alerts = listOf(
+                    ControllerAlert("BAT_UNDERVOLT", "Subtensão na bateria", "warn", "0x3200"),
+                    ControllerAlert("PV_OVERVOLT", "Sobretensão na entrada FV", "error", "0x3201"),
+                    ControllerAlert("CTRL_FAULT", "Falha interna na controladora MPPT", "error", "0x3201")
+                )
+            ),
+            onSelectTab = {}, onOpenSolar = {}, onOpenBattery = {}, onBack = {},
+            onRefresh = {}, onSelectPeriod = {}, onSaveSettings = {},
+            onSetCustomBackend = {}, onSetLocalBridge = {}, onUpdateSimulator = { _, _, _, _, _ -> }
+        )
+    }
+}
+
+@Preview(showBackground = true, widthDp = 390, heightDp = 844)
+@Composable
 fun SolarScreenPreview() {
     TelemetriaFVTheme {
         TelemetriaAppContent(

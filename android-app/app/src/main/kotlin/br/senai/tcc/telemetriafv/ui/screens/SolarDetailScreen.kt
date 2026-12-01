@@ -27,7 +27,6 @@ import androidx.compose.material.icons.outlined.DirectionsCar
 import androidx.compose.material.icons.outlined.Edit
 import androidx.compose.material.icons.outlined.KeyboardArrowDown
 import androidx.compose.material.icons.outlined.KeyboardArrowUp
-import androidx.compose.material.icons.outlined.Link
 import androidx.compose.material.icons.outlined.Memory
 import androidx.compose.material.icons.outlined.SolarPower
 import androidx.compose.material.icons.outlined.Wifi
@@ -59,6 +58,7 @@ import br.senai.tcc.telemetriafv.data.VehicleSettings
 import br.senai.tcc.telemetriafv.ui.AppUiState
 import br.senai.tcc.telemetriafv.ui.components.SolarPanels3DHero
 import br.senai.tcc.telemetriafv.ui.components.SolaxCard
+import br.senai.tcc.telemetriafv.ui.components.StatusPillBadge
 import br.senai.tcc.telemetriafv.ui.theme.DividerLight
 import br.senai.tcc.telemetriafv.ui.theme.NavyPrimary
 import br.senai.tcc.telemetriafv.ui.theme.OfflineBadgeBg
@@ -243,27 +243,11 @@ fun SolarDetailScreen(
                                 color = NavyPrimary
                             )
                             Spacer(Modifier.height(6.dp))
-                            Row(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(if (online) SolaxTealSoft else OfflineBadgeBg)
-                                    .padding(horizontal = 8.dp, vertical = 3.dp),
-                                verticalAlignment = Alignment.CenterVertically
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Outlined.Link,
-                                    contentDescription = null,
-                                    tint = if (online) SolaxTeal else OfflineBadgeText,
-                                    modifier = Modifier.size(13.dp)
-                                )
-                                Spacer(Modifier.width(4.dp))
-                                Text(
-                                    text = if (online) "Normal" else "Offline",
-                                    fontSize = 12.sp,
-                                    color = if (online) SolaxTeal else OfflineBadgeText,
-                                    fontWeight = FontWeight.Medium
-                                )
-                            }
+                            StatusPillBadge(
+                                online = online,
+                                alerts = reading?.controllerErrors.orEmpty(),
+                                isSimulator = state.simulator.enabled
+                            )
                         }
                     }
 

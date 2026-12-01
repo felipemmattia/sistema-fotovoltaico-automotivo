@@ -162,17 +162,14 @@ object AmarokSceneLogic {
 
         val batCableAlerts = alerts.filter { a ->
             val c = a.code.uppercase()
-            c in setOf(
-                "BAT_OVERVOLT",
-                "BAT_LVD",
-                "SYS_VOLT_ERR",
+            isBatteryAlert(a) || c in setOf(
                 "CHG_OVERCURRENT",
                 "CHG_MOSFET_SHORT",
                 "CHG_MOSFET_OPEN",
                 "BOOST_OVERVOLT",
                 "DIS_OUT_SHORT",
                 "DIS_OVERCURRENT"
-            ) || a.label.lowercase().contains("sobrecarga")
+            )
         }
 
         return ComponentAttentionMap(

@@ -209,7 +209,7 @@ class TelemetryViewModel(app: Application) : AndroidViewModel(app) {
     ) {
         simulator.value = BenchSimulatorState(
             enabled = enabled,
-            simulatedPvWatts = pvWatts.coerceIn(0f, 220f),
+            simulatedPvWatts = pvWatts.coerceIn(0f, 10_000f),
             simulatedSocPercent = socPercent.coerceIn(0f, 100f),
             simulatedTempC = tempC.coerceIn(-5f, 65f),
             simulatedAlert = alertPreset

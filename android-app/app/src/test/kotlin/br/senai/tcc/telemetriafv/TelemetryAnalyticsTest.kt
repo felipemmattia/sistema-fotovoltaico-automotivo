@@ -1,12 +1,18 @@
 package br.senai.tcc.telemetriafv
 
+import androidx.compose.ui.geometry.Offset
 import br.senai.tcc.telemetriafv.data.AlertTone
 import br.senai.tcc.telemetriafv.data.AmarokSceneLogic
 import br.senai.tcc.telemetriafv.data.ControllerAlert
 import br.senai.tcc.telemetriafv.data.EnergyAnalytics
 import br.senai.tcc.telemetriafv.data.ModbusDiagnosticsDecoder
+import br.senai.tcc.telemetriafv.data.RepositorySnapshot
 import br.senai.tcc.telemetriafv.data.TelemetryReading
 import br.senai.tcc.telemetriafv.data.VehicleSettings
+import br.senai.tcc.telemetriafv.ui.AppUiState
+import br.senai.tcc.telemetriafv.ui.BenchSimulatorState
+import br.senai.tcc.telemetriafv.ui.components.CableChannelAnimator
+import br.senai.tcc.telemetriafv.ui.components.PrecomputedCablePath
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotNull
@@ -174,12 +180,13 @@ class TelemetryAnalyticsTest {
         assertEquals(AlertTone.NONE, batOvercharge.solarTone)
         assertEquals(AlertTone.NONE, batOvercharge.controllerTone)
 
-        // Battery warning only (warn -> AlertTone.WARN)
+        // Battery warning only (warn -> AlertTone.WARN on both battery and battery cable)
         val batWarn = AmarokSceneLogic.mapComponentAttention(
             online = true,
-            alerts = listOf(ControllerAlert("BAT_LOWTEMP", "Temperatura baixa crítica na bateria", "warn", "0x3200"))
+            alerts = listOf(ControllerAlert("BAT_UNDERVOLT", "Subtensão na bateria", "warn", "0x3200"))
         )
         assertEquals(AlertTone.WARN, batWarn.batteryTone)
+        assertEquals(AlertTone.WARN, batWarn.batteryCableTone)
 
         // PV error + MPPT controller fault
         val pvAndCtrl = AmarokSceneLogic.mapComponentAttention(
@@ -200,6 +207,65 @@ class TelemetryAnalyticsTest {
             alerts = listOf(ControllerAlert("BAT_OVERVOLT", "Sobrecarga", "error", "0x3200"))
         )
         assertEquals(AlertTone.NONE, offlineMap.batteryTone)
+    }
+
+    @Test
+    fun cableAnimator_distributesParticlesWithoutClumpingOnZeroToHighPowerAndFadesOutSmoothly() {
+        val path = PrecomputedCablePath(listOf(Offset(0f, 0f), Offset(150f, 0f), Offset(300f, 0f)))
+        val animator = CableChannelAnimator(path, seed = 42)
+
+        val idleFlow = AmarokSceneLogic.computeCableFlow(true, 0.0, 0.0, 12.6, 200.0)
+        val lowFlow = AmarokSceneLogic.computeCableFlow(true, 10.0, 0.8, 12.8, 200.0)
+        val highFlow = AmarokSceneLogic.computeCableFlow(true, 190.0, 13.5, 14.1, 200.0)
+
+        // 0 W -> 190 W: particles must distribute across the entire cable rather than clumping at s <= 0
+        animator.step(0.016f, highFlow, countScale = 1.0f)
+        assertEquals(highFlow.targetParticleCount, animator.particles.size)
+        val inFirstHalf = animator.particles.count { it.s in 0f..(path.totalLength * 0.5f) }
+        val inSecondHalf = animator.particles.count { it.s > (path.totalLength * 0.5f) }
+        assertTrue("Expected particles in first half, got $inFirstHalf", inFirstHalf >= 6)
+        assertTrue("Expected particles in second half, got $inSecondHalf", inSecondHalf >= 6)
+
+        // 190 W -> 0 W: particles must smoothly fade out and clear to 0
+        repeat(65) {
+            animator.step(0.025f, idleFlow, countScale = 1.0f)
+        }
+        assertTrue("Particles should fade out completely when current stops", animator.particles.isEmpty())
+
+        // 10 W -> 190 W upscale: newly added particles must also spread along positive s (not all < 0)
+        animator.step(0.016f, lowFlow, countScale = 1.0f)
+        val lowCount = animator.particles.size
+        animator.step(0.016f, highFlow, countScale = 1.0f)
+        assertTrue(animator.particles.size > lowCount)
+        val negativeCount = animator.particles.count { it.s < 0f }
+        assertTrue("Newly upscaled particles must not clump at negative origin, got $negativeCount", negativeCount <= 2)
+    }
+
+    @Test
+    fun batteryStateTitle_reportsStandbyWhenSolarGeneratesButBatteryHasZeroCurrent() {
+        val settings = VehicleSettings(solarKwp = 0.45)
+        // Exact scenario of attached Amarok screenshot: Solar = 172 W, Battery = 0 W (99.0% standby)
+        val standbyReading = TelemetryReading(
+            online = true,
+            pvVoltage = 31.0,
+            pvCurrent = 5.55,
+            pvPower = 172.0,
+            batteryVoltage = 13.5,
+            batteryCurrent = 0.0,
+            batteryPower = 0.0,
+            batterySoc = 99.0
+        )
+        assertEquals("Bateria em espera", EnergyAnalytics.batteryStateTitle(standbyReading))
+        assertEquals("Em espera solar (sem geração ativa)", EnergyAnalytics.estimatedFullChargeText(standbyReading, settings))
+
+        // Simulator at 450 Wp (0.45 kWp) reaches 100% clear sky & high reflection without 220 W cap
+        val simUi = AppUiState(
+            repo = RepositorySnapshot(online = true, settings = settings),
+            simulator = BenchSimulatorState(enabled = true, simulatedPvWatts = 420f, simulatedSocPercent = 80f)
+        )
+        val metrics = AmarokSceneLogic.computeSceneMetrics(true, simUi.activeReading, settings.installedSolarWatts)
+        assertEquals(0f, metrics.cloudFactor, 0.001f)
+        assertTrue(metrics.solarReflectionIntensity > 0.90f)
     }
 }
 

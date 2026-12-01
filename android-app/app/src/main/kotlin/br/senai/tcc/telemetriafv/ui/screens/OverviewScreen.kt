@@ -244,9 +244,12 @@ fun OverviewScreen(
 
             // Banner de alertas de hardware Epever (0x3200–0x3202) caso haja falha/aviso ativo
             if (online && alerts.isNotEmpty()) {
+                val sortedAlerts = remember(alerts) {
+                    alerts.sortedBy { if (it.severity.equals("error", ignoreCase = true)) 0 else 1 }
+                }
                 Spacer(Modifier.height(8.dp))
-                alerts.take(2).forEach { al ->
-                    val isErr = al.severity == "error"
+                sortedAlerts.take(3).forEach { al ->
+                    val isErr = al.severity.equals("error", ignoreCase = true)
                     Row(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -370,8 +373,9 @@ fun OverviewScreen(
                         fontWeight = FontWeight.SemiBold,
                         color = SolaxTeal
                     )
+                    val maxPvSim = settings.installedSolarWatts.toFloat().coerceAtLeast(200f)
                     Slider(
-                        value = state.simulator.simulatedPvWatts,
+                        value = state.simulator.simulatedPvWatts.coerceIn(0f, maxPvSim),
                         onValueChange = {
                             onUpdateSimulator(
                                 true,
@@ -381,7 +385,7 @@ fun OverviewScreen(
                                 state.simulator.simulatedAlert
                             )
                         },
-                        valueRange = 0f..settings.installedSolarWatts.toFloat().coerceAtLeast(200f),
+                        valueRange = 0f..maxPvSim,
                         colors = SliderDefaults.colors(thumbColor = SolaxTeal, activeTrackColor = SolaxTeal)
                     )
 
