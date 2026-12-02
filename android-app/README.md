@@ -1,45 +1,85 @@
 # Aplicativo Android — Telemetria Fotovoltaica Automotiva (TCC SENAI)
 
-Aplicativo Android nativo desenvolvido em **Kotlin + Jetpack Compose (Material 3)** para monitoramento em tempo real, diagnóstico Modbus RTU e visualização 3D interativa do sistema fotovoltaico instalado na **Volkswagen Amarok (Prata)** (`200 Wp` / `12 V` / `80 Ah` / **Epever XTRA 2210N** / **Waveshare ESP32-S3-RS485-CAN**).
+Aplicativo Android nativo desenvolvido em **Kotlin + Jetpack Compose (Material 3)** para monitoramento em tempo real, diagnóstico Modbus RTU, análise energética e visualização isométrica interativa do sistema fotovoltaico instalado na **Volkswagen Amarok (Prata)** (`200 Wp` / `12 V` / `80 Ah` / **Epever XTRA 2210N** / **Waveshare ESP32-S3-RS485-CAN**), operando em **Araraquara, SP**.
+
+- **Download do APK pronto:** [GitHub Releases — `v1.0.0` (`TelemetriaFV-v1.0.0.apk`)](https://github.com/felipemmattia/sistema-fotovoltaico-automotivo/releases/tag/v1.0.0)
+- **Requisitos mínimos:** Android 8.0 (API 26) ou superior (`compileSdk 35`, `targetSdk 35`, `JDK 21`).
+- **Permissões mínimas:** apenas `INTERNET`, `ACCESS_NETWORK_STATE` e `ACCESS_WIFI_STATE` (não exige permissão de GPS do celular, pois o clima é vinculado diretamente à localização do veículo).
 
 ---
 
-## Principais Recursos e Telas
+## 1. Principais Recursos e Telas
 
 1. **Visão Geral (`OverviewScreen.kt`)**:
-   - **Cena Isométrica em Corte e Reativa da Volkswagen Amarok Cabine Dupla Prata (`Amarok3DScene.kt` + `amarok_solar_cutaway.png`)**:
-     - Placa solar fotovoltaica `200 Wp` no teto com **efeito dinâmico de reflexo solar e brilho especular** proporcional à potência instantânea gerada (`pv_power`).
-     - Corte translúcido (*Cutaway*) revelando a **Controladora MPPT Epever XTRA 2210N** na cabine e a **Bateria Automotiva 12V 80Ah** no cofre do motor, cujo **nível interno sobe/desce em perspectiva 3D conforme a porcentagem de carga atual (`SOC %`)**.
-     - **Pares duplos coerentes de cabos reativos** (2 fios do painel para a controladora e 2 fios da controladora para os bornes `+/-` da bateria) com partículas de energia seguindo a mesma curva matemática da barra de carga do site (`SocBarAnimator`), variando velocidade e densidade conforme a velocidade de carregamento, e ficando **translúcidos (porém visíveis)** quando não há corrente passando (`0 A` / `0 W`).
-     - **Ambiente do veículo sincronizado com o clima local real (Open-Meteo WMO + Geolocalização IP/GPS)**: altera dinamicamente a atmosfera ao redor da Amarok (chuva com gotas diagonais e ondas no solo/teto, tempestade/trovoada com relâmpagos ramificados e faróis LED acesos, neblina, céu noturno estrelado ou sol aberto) e exibe o **indicador flutuante do clima local no canto inferior direito** (perto da Amarok).
-     - **Nuvens volumétricas de alto contraste** que se adensam e **escurecem acentuadamente** tanto em locais totalmente cobertos (`0 W`) quanto em clima 100% nublado, chuvoso ou tempestade.
-     - **Cores de atenção por componente**: em caso de erro ou aviso Modbus (`0x3200–0x3202`, como sobrecarga/sobretensão da bateria, subtensão, sobretensão FV ou falha MPPT), o componente correspondente assume a mesma cor de atenção do aviso exibido (`vermelho` para erro ou `âmbar` para alerta).
-     - Cartões flutuantes translúcidos (*Callouts*) com linhas guias para abrir as telas **Solar** e **Bateria**.
-   - **Tema Claro, Tema Escuro e Animações Fluidas**: suporte integral a **Tema Escuro** (`Claro` / `Escuro` / `Sistema`) com transição suave de paleta, navegação direcional animada entre telas e abas, resposta elástica ao toque em botões/toggles/chips e revelação progressiva + *scrubbing* animado nos gráficos.
-   - **Carrossel de Balanço Energético Diário** (`Gerada hoje`, `Pico FV hoje` e grade `2×2` de cartões com ícones pastel).
-   - **Card de Estado da Bateria com Arco Circular `245°`**, `kWh` restantes e **Estimativa de Tempo para Carga Total (ETA até 100%)**.
-   - **Gráfico de Energia Multi-Série** (`Solar FV W`, `Carga Bateria W` e `SOC %`) com filtros `24h`, `7d` e `30d` e inspeção por toque.
-   - **Benefícios Ambientais** (`CO₂ economizado`, `Plantio Equivalente` em Árvores e `Carvão Equivalente`).
+   - **Cena Isométrica em Corte e Reativa da Volkswagen Amarok Cabine Dupla Prata (`Amarok3DScene.kt` + `amarok_solar_cutaway.png` + `amarok_battery_relief.png`)**:
+     - Placa solar fotovoltaica `200 Wp` no teto com **reflexo solar dinâmico e varredura especular** proporcionais à potência instantânea gerada (`pv_power`).
+     - Corte translúcido (*cutaway*) exibindo a **Controladora MPPT Epever XTRA 2210N** na cabine e a **Bateria Automotiva 12V 80Ah** no cofre do motor, cujo **nível interno sobe e desce em perspectiva 3D conforme a carga atual (`SOC %`)**, preservando relevo real sobre a carcaça.
+     - **Quatro cabos estritamente paralelos (2 Painel → MPPT e 2 MPPT → Bateria):** trilhas internas e externas mantendo afastamento constante (~`6 px`) em todas as retas e curvas sem cruzamento, com partículas luminosas seguindo a curva matemática do `SocBarAnimator` do site (variando quantidade e velocidade conforme a potência de carregamento) e ficando **translúcidos (porém visíveis)** quando não há corrente (`0 A` / `0 W`).
+     - **Ambiente climático vinculado à localização do veículo (Open-Meteo WMO, padrão `Araraquara, SP`):** altera dinamicamente o ambiente ao redor da Amarok — **Sol**, **Parcialmente nublado**, **100% Nublado**, **Neblina**, **Garoa / Chuva / Chuva forte** (gotas diagonais e respingos no solo/capô), **Trovoada** (relâmpagos ramificados, clarão nas nuvens e faróis/lanterna LED acesos) e **Noite** (lua e estrelas) — com pílula climática no canto inferior direito (`LocalWeatherCornerBadge`).
+     - **Coerência total entre nuvens e clima:** as nuvens volumétricas reagem **exclusivamente ao clima meteorológico real** da cidade onde o veículo está (sem exibir nuvens escuras em um dia ensolarado apenas por estar em garagem coberta), enquanto os textos de status e diagnóstico informam claramente `"Sem geração (veículo em local coberto ou sombra)"`.
+     - **Cores de atenção por componente:** em caso de erro ou aviso Modbus (`0x3200–0x3202`), o componente afetado (Bateria, Placa Solar, Controladora MPPT e/ou Cabos) assume automaticamente a mesma cor de atenção do alerta exibido no topo (`vermelho` para erro crítico ou `âmbar` para aviso).
+     - Cartões flutuantes translúcidos (*Callouts*) com linhas guias para abrir rapidamente as telas **Solar** e **Bateria**.
+   - **Tema Claro, Tema Escuro e Animações Fluidas:** alternância instantânea Sol/Lua no cabeçalho e seletor **Claro / Escuro / Sistema** na aba *Conta*, transições direcionais `AnimatedContent` entre telas/abas, resposta tátil elástica (`pressableScale`) e revelação progressiva + *scrubbing* horizontal nos gráficos.
+   - **Balanço Energético Diário:** `Gerado hoje`, `Pico solar hoje` e grade `2×2` (`Total gerado pelo painel solar`, `Carga atual na bateria 80Ah`, `Geração solar instantânea` e `Tensão atual da bateria 12V`).
+   - **Card de Bateria com Arco Circular `245°`**, `kWh` restantes e **Estimativa de Tempo para Carga Total (ETA até 100%)**.
+   - **Gráfico de Energia Multi-Série** (`Solar FV W`, `Carga Bateria W` e `SOC %`) com filtros `24h`, `7d` e `30d` e inspeção por toque/arrasto.
+   - **Benefícios Ambientais:** `CO₂ economizado`, `Plantio equivalente` (árvores) e `Carvão equivalente`.
+
 2. **Tela `Solar` (`SolarDetailScreen.kt`)**:
-   - Modelo 3D reativo de módulos solares sobre piso em perspectiva, horário da última leitura, capacidade fotovoltaica editável (`kWp`) e tabela detalhada da controladora **Epever XTRA 2210N** (`Tensão(V)`, `Atual(A)`, `Poder(W)`).
+   - Módulos solares 3D reativos sobre piso em perspectiva, horário da última atualização, potência instalada editável (`kWp`) e tabela técnica da controladora **Epever XTRA 2210N** (`Circuito`, `Tensão (V)`, `Corrente (A)`, `Potência (W)`).
+
 3. **Tela `Bateria` (`BatteryDetailScreen.kt`)**:
-   - Módulo 3D reativo da bateria com símbolo de raio preenchido pelo `SOC %` + termômetro 3D reativo à sonda térmica **NTC** (`0x3110`), arco circular `SOC %` e curva de **Análise energética**.
+   - Bateria automotiva 3D reativa ao `SOC %` + termômetro 3D reativo à sonda **NTC** (`0x3110`), `Capacidade nominal`, `Temperatura da bateria`, arco circular `SOC %` e gráfico de **Análise energética**.
+
 4. **Aba `Dispositivo` (`DevicesScreen.kt`)**:
-   - Todos os 14 registradores Modbus RTU ao vivo (`0x3100–0x3312`), decodificação completa de alarmes e falhas (`0x3200`, `0x3201`, `0x3202`), intensidade Wi-Fi (`RSSI`), WebSocket `wss://` e status da **Rede Cooperativa Mesh / Ponte Uplink Local**.
+   - Leituras Modbus RTU ao vivo (`0x3100–0x3312`), diagnóstico hexadecimal completo dos registradores de falha (`0x3200`, `0x3201`, `0x3202`), sinal Wi-Fi (`RSSI`), modo de comunicação, status WebSocket `wss://` e **Rede Cooperativa Mesh / Ponte Local**.
+
 5. **Aba `Inteligência` (`IntelligenceScreen.kt`)**:
-   - Previsão de recarga completa (ETA), eficiência instantânea MPPT (`η %`), compensação térmica NTC (`-3 mV/°C/2V`), patamares de proteção de partida calibrados (`Boost 14,40 V`, `Float 13,60 V`, `LVR 12,20 V`, `UVW 11,80 V`, `LVD 11,10 V`) e diagnóstico operacional automático.
+   - Estimativa para carga total (`100%`), clima no veículo, aproveitamento do painel, eficiência de conversão MPPT (`η %`), compensação térmica da bateria (`-3 mV/°C/2V`), limites operacionais calibrados (`Boost 14,40 V`, `Float 13,60 V`, `LVR 12,20 V`, `UVW 11,80 V`, `LVD 11,10 V`) e **Diagnóstico Operacional Automático** coerente com o clima local.
+
 6. **Aba `Conta` (`AccountSettingsScreen.kt`)**:
-   - Edição *offline-first* dos parâmetros do veículo com sincronização automática (`POST /api/settings`), resolução dinâmica do túnel 24/7 (`https://telemetriafv.duckdns.org` / `raw.githubusercontent.com`), **Ponte Uplink Local ESP32-S3** e **Simulador 3D de Bancada** opcional para demonstrações em sala fechada.
+   - Seletor de tema (`Claro / Escuro / Sistema`), configuração da **cidade onde o veículo está** (padrão `Araraquara, SP`, aceitando formatos como `"Araraquara, SP"`, `"Araraquara - SP"`, `"Araraquara/SP"` ou `"Araraquara"` via `WeatherLocationParser`, sincronizada com `/api/settings`), parâmetros da bateria/painel *offline-first*, resolução automática do túnel 24/7 (`raw.githubusercontent.com` + `telemetriafv.duckdns.org`), **Ponte Uplink Local ESP32-S3** e **Simulador de Bancada** opcional para demonstrações em sala fechada (clima, geração, SOC e falhas Modbus).
 
 ---
 
-## Como Compilar o APK
+## 2. Arquitetura de Código (`android-app/app/src/`)
+
+```text
+app/src/
+├── main/
+│   ├── AndroidManifest.xml
+│   ├── kotlin/br/senai/tcc/telemetriafv/
+│   │   ├── MainActivity.kt                      # Entry point Edge-to-Edge e adaptação de barras de status/navegação
+│   │   ├── data/
+│   │   │   ├── TelemetryModels.kt               # Modelos, ModbusDiagnosticsDecoder, EnergyAnalytics, WeatherLocationParser
+│   │   │   ├── AmarokSceneLogic.kt              # Curva de partículas (SocBarAnimator), mapeamento de alertas e clima
+│   │   │   └── TelemetryRepository.kt           # Descoberta de túnel, WebSocket WSS, REST, Ponte Local ESP32 e Open-Meteo
+│   │   └── ui/
+│   │       ├── TelemetriaApp.kt                 # Navegação animada entre abas/sub-telas e @Preview de validação visual
+│   │       ├── TelemetryViewModel.kt            # StateFlow unificado + Simulador de Bancada
+│   │       ├── theme/ (Color.kt, Theme.kt, Type.kt) # Paletas LightSolaxPalette e DarkSolaxPalette
+│   │       ├── components/
+│   │       │   ├── Amarok3DScene.kt             # Cena isométrica da Amarok, cabos paralelos, nuvens, chuva, raios e bateria 3D
+│   │       │   └── SolaXWidgets.kt              # Cards, gráfico interativo, arco SOC, badge climático e barra inferior
+│   │       └── screens/                         # Overview, SolarDetail, BatteryDetail, Devices, Intelligence, AccountSettings
+│   └── res/drawable-nodpi/
+│       ├── amarok_solar_cutaway.png             # Ilustração isométrica em corte da Amarok com recorte alfa limpo
+│       └── amarok_battery_relief.png            # Máscara de relevo 3D real aplicada sobre o preenchimento da bateria
+└── test/kotlin/br/senai/tcc/telemetriafv/
+    └── TelemetryAnalyticsTest.kt                # 15 testes unitários (Modbus, ETA, paralelismo CCW dos cabos, clima e parser)
+```
+
+---
+
+## 3. Como Testar e Compilar o APK
+
+Configure `JAVA_HOME` (JDK 21) e `ANDROID_HOME` (Android SDK) e execute no diretório `android-app/`:
 
 ```powershell
-cd android-app
-.\gradlew.bat assembleDebug
+# Executar os 15 testes unitários, análise de lint e compilação do APK
+.\gradlew.bat testDebugUnitTest lintDebug assembleDebug
 ```
 
 O instalador `.apk` será gerado em:
-`android-app/app/build/outputs/apk/debug/app-debug.apk`
-
+- `android-app/app/build/outputs/apk/debug/app-debug.apk`
+- Cópia de distribuição local (ignorada pelo Git): `scripts/bin/TelemetriaFV-v1.0.0.apk`

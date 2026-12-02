@@ -26,6 +26,9 @@ This project is a Capstone Thesis (*Trabalho de Conclusão de Curso — TCC*) de
   - Runs natively via `iniciar_servidor_24_7.bat` / `scripts/start_public_tunnel.ps1` without Docker, `winget`, or Windows Administrator privileges (automatically provisioning portable Node.js, GitHub CLI, and Cloudflare Tunnel, registering silent Windows Startup, and syncing the active HTTPS tunnel to `gh-pages`).
 - **Cooperative P2P Mesh Repeater (`WebRTC DataChannel` + Offline-First Service Worker)**:
   - Every connected browser acts as a **P2P telemetry repeater node**. Users closer to the vehicle automatically relay real-time telemetry packets across up to 3 hops over WebRTC `RTCDataChannel`s to users farther away, while a Service Worker caches static assets and 3D models locally so the interface loads instantaneously even under weak signal conditions.
+- **Native Android App (`android-app/` — Kotlin + Jetpack Compose Material 3)**:
+  - Clean light & dark theme interface featuring a reactive isometric cutaway of the **Silver Volkswagen Amarok** (`200 Wp` roof panel with dynamic solar glare, `12 V / 80 Ah` 3D-level battery fill, strictly parallel twin cables with `SocBarAnimator`-matched energy particles or translucent idle state, component-level Modbus alert colors, vehicle-bound local weather via Open-Meteo defaulting to **Araraquara, SP** with weather-coherent clouds, rain/thunderstorm/fog/night effects, environmental benefits, and offline-first settings sync).
+  - Prebuilt APK available in [GitHub Releases (`v1.0.0`)](https://github.com/felipemmattia/sistema-fotovoltaico-automotivo/releases/tag/v1.0.0).
 - **Interactive 3D WebGL PBR Models & Reactive UI**:
   - Custom WebGL Physically Based Rendering (PBR) models that react to live telemetry:
     1. **Solar Module & 3D Sun**: Sun core and corona brightness scale with generated solar power.
@@ -67,11 +70,12 @@ This project is a Capstone Thesis (*Trabalho de Conclusão de Curso — TCC*) de
 │   ├── epever_modbus_bridge.ps1      # Direct USB-RS485 serial bridge for bench testing
 │   └── start_public_tunnel.ps1       # Portable 24/7 Node.js + Cloudflare Tunnel + DuckDNS supervisor
 └── docs/
-    ├── ARCHITECTURE.md               # System architecture, register table & data flow
-    ├── HARDWARE_WIRING.md            # RJ45 pinout & Waveshare ESP32-S3 GPIO mapping
-    ├── DEPLOYMENT_GUIDE.md           # Firmware flashing, Docker setup & free public hosting
-    ├── ERROR_HANDLING_RECOVERY.md    # Fault matrix & Modbus 0x3200-0x3202 alarm decoding
-    └── STACK_JUSTIFICATION.md        # Engineering decisions & clamping boundaries
+    ├── ARCHITECTURE.md                     # 6-layer architecture, REST/WS API & Modbus register map
+    ├── HARDWARE_WIRING.md                  # Vehicle BOM, RJ45 pinout & Epever automotive calibration
+    ├── DEPLOYMENT_GUIDE.md                 # Firmware flashing, 24/7 portable server, OTA & Android APK
+    ├── ERROR_HANDLING_RECOVERY.md          # Fault matrix, Modbus 0x3200-0x3202 & field/app engineering log
+    ├── STACK_JUSTIFICATION.md              # Engineering justifications, WebGL 3D, Android UI & formulas
+    └── DEVELOPMENT_PROCESS_AND_ROADMAP.md  # Full creation process, validation evidence, roadmap & TCC Q&A
 ```
 
 ### Quick Start
@@ -94,11 +98,13 @@ It automatically downloads portable Node.js, GitHub CLI (`gh`), and `cloudflared
 *(Alternative via Docker: `cd dashboard && docker compose up -d --build`, then open `http://localhost:3000`.)*
 
 ### Full Technical Documentation
-- [Complete System Architecture, REST/WebSocket API & Modbus Register Map](docs/ARCHITECTURE.md)
+- [Complete System Architecture (6 Layers), REST/WebSocket API & Modbus Register Map](docs/ARCHITECTURE.md)
 - [Vehicle Hardware BOM, Electrical Wiring, RJ45 Pinout & Epever Automotive Calibration](docs/HARDWARE_WIRING.md)
-- [Deployment Guide: 24/7 Portable Classroom Server, Fixed DuckDNS Domain, Multi-Wi-Fi & Wireless OTA](docs/DEPLOYMENT_GUIDE.md)
-- [Error Handling, Modbus 0x3200–0x3202 Fault Decoding & Field Troubleshooting Log](docs/ERROR_HANDLING_RECOVERY.md)
-- [Engineering Stack Justification, WebGL PBR 3D Engine, Clamping Limits & Formulas](docs/STACK_JUSTIFICATION.md)
+- [Deployment Guide: 24/7 Portable Classroom Server, Fixed DuckDNS Domain, Multi-Wi-Fi, OTA & Android APK](docs/DEPLOYMENT_GUIDE.md)
+- [Error Handling, Modbus 0x3200–0x3202 Fault Decoding & Engineering Troubleshooting Log](docs/ERROR_HANDLING_RECOVERY.md)
+- [Engineering Stack Justification, WebGL PBR 3D Engine, Android Compose Architecture & Formulas](docs/STACK_JUSTIFICATION.md)
+- [Creation Process, Validation Evidence, Future Roadmap & Thesis Defense Q&A](docs/DEVELOPMENT_PROCESS_AND_ROADMAP.md)
+- [Native Android App Technical Guide (`android-app/README.md`)](android-app/README.md)
 
 ---
 
@@ -129,7 +135,8 @@ Este projeto integra o **Trabalho de Conclusão de Curso (TCC)** desenvolvido no
 - **Modo Repetidor Cooperativo em Rede Mesh P2P (`WebRTC DataChannel` + Service Worker Offline-First)**:
   - Cada pessoa com o site aberto atua automaticamente como um **nó repetidor P2P**. Usuários mais próximos do veículo retransmitem os pacotes de telemetria em tempo real (em até 3 saltos via WebRTC `RTCDataChannel`) para usuários mais afastados, enquanto o Service Worker mantém a interface e os modelos 3D em cache local para abertura instantânea mesmo sob sinal fraco. Quanto mais usuários conectados, maior o alcance e a resiliência para todos.
 - **Aplicativo Nativo para Android (`android-app/` — Kotlin + Jetpack Compose, Tema Claro e Escuro)**:
-  - Segue o padrão visual *clean* azul-gelo/turquesa (com **opção completa de Tema Escuro** em todas as telas e transições animadas), apresentando a **cena isométrica em corte e reativa da Volkswagen Amarok Cabine Dupla Prata** com reflexo solar dinâmico na placa do teto conforme a potência gerada, bateria `12 V / 80 Ah` subindo de nível conforme o `SOC %`, **pares duplos coerentes de cabos (Painel → MPPT e MPPT → Bateria) com partículas cuja velocidade acompanha o ritmo de carregamento** (ficando translúcidos sem corrente), **ambiente veicular reativo ao clima meteorológico local** (chuva, trovoada com raios, neblina, céu noturno, sol e indicador do clima atual no canto inferior direito perto da Amarok), **nuvens volumétricas que escurecem conforme o clima e cobertura**, **cores de atenção por componente em falhas/avisos**, além das telas **Solar**, **Bateria**, **Dispositivo**, **Inteligência**, **Conta** e cálculo de **Benefícios Ambientais** (`CO₂`, `Árvores`, `Carvão`).
+  - Segue o padrão visual *clean* azul-gelo/turquesa com **Tema Escuro completo** e animações fluidas em todas as telas, apresentando a **cena isométrica em corte e reativa da Volkswagen Amarok Cabine Dupla Prata**: reflexo solar dinâmico na placa do teto conforme a potência gerada, bateria `12 V / 80 Ah` subindo de nível em 3D conforme o `SOC %`, **pares duplos estritamente paralelos de cabos (Painel → MPPT e MPPT → Bateria)** com partículas acompanhando o ritmo de carregamento (ficando translúcidos sem corrente), **ambiente reativo ao clima meteorológico real na localização do veículo (padrão Araraquara, SP — sincronizado com o servidor)** com nuvens coerentes exclusivamente com o clima real (chuva, trovoada com raios, neblina, noite e sol), **cores de atenção por componente em falhas/avisos Modbus**, além das telas **Solar**, **Bateria**, **Dispositivo**, **Inteligência**, **Conta** e **Benefícios Ambientais** (`CO₂`, `Árvores`, `Carvão`).
+  - APK pronto para instalação em [GitHub Releases (`v1.0.0`)](https://github.com/felipemmattia/sistema-fotovoltaico-automotivo/releases/tag/v1.0.0).
 - **Modelos 3D PBR em WebGL e Interface Reativa**:
   - Modelos 3D físicos renderizados em tempo real via WebGL:
     1. **Placa Solar + Sol 3D**: O brilho e a coroa solar aumentam proporcionalmente à potência gerada.
@@ -158,10 +165,12 @@ O script baixa automaticamente Node.js portátil, GitHub CLI (`gh`) e `cloudflar
 
 *(Alternativa via Docker: `cd dashboard && docker compose up -d --build` e acesse `http://localhost:3000`.)*
 
-### Documentação Técnica Completa
+### Documentação Técnica Completa (Base para a Banca do TCC)
 
-- [Arquitetura Completa, Fluxo de Dados, API REST/WebSocket e Mapa de Registradores Modbus](docs/ARCHITECTURE.md)
+- [Arquitetura Completa (6 Camadas), Fluxo de Dados, API REST/WebSocket e Mapa de Registradores Modbus](docs/ARCHITECTURE.md)
 - [Hardware Instalado na Amarok (BOM), Esquema Elétrico, Pinagem RJ45 e Calibração Automotiva da Epever](docs/HARDWARE_WIRING.md)
-- [Guia de Implantação: Servidor 24/7 Portátil, Domínio Fixo DuckDNS, Multi-Wi-Fi e OTA Sem Fio](docs/DEPLOYMENT_GUIDE.md)
-- [Tratamento de Erros, Diagnóstico Modbus (0x3200–0x3202), Resiliência e Soluções de Campo](docs/ERROR_HANDLING_RECOVERY.md)
-- [Justificativa Técnica da Stack, Motor 3D WebGL PBR, Limites de Sanitização e Fórmulas](docs/STACK_JUSTIFICATION.md)
+- [Guia de Implantação: Servidor 24/7 Portátil, Domínio Fixo DuckDNS, Multi-Wi-Fi, OTA Sem Fio e Build do APK Android](docs/DEPLOYMENT_GUIDE.md)
+- [Tratamento de Erros, Diagnóstico Modbus (0x3200–0x3202), Resiliência e Diário de Soluções de Campo](docs/ERROR_HANDLING_RECOVERY.md)
+- [Justificativa Técnica da Stack, Motor 3D WebGL PBR, Arquitetura Android Compose, Limites e Fórmulas](docs/STACK_JUSTIFICATION.md)
+- [Processo de Criação, Validação, Roadmap de Melhorias Futuras e Roteiro de Perguntas da Banca](docs/DEVELOPMENT_PROCESS_AND_ROADMAP.md)
+- [Documentação Detalhada do Aplicativo Android (`android-app/README.md`)](android-app/README.md)

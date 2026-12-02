@@ -120,4 +120,29 @@ O arquivo [`render.yaml`](../render.yaml) e o [`dashboard/Dockerfile`](../dashbo
 2. **Cache Offline-First (`dashboard/frontend/sw.js`):**
    - Estratégia *Network-First com fallback para cache* para HTML, CSS e scripts (incluindo o motor 3D WebGL), sem nunca interceptar `/api/` ou `runtime-config.json` (evitando exibição de dados obsoletos).
 3. **Persistência Offline-First das Configurações do Veículo:**
-   - Alterações de nome do veículo, capacidade da bateria (`Ah`), tensão nominal (`V`) ou potência do painel (`kWp`) são salvas imediatamente em `localStorage` e sincronizadas automaticamente com `POST /api/settings` assim que a conexão com o servidor estiver ativa.
+   - Alterações de nome do veículo, capacidade da bateria (`Ah`), tensão nominal (`V`), potência do painel (`kWp`) ou cidade do veículo (`Araraquara, SP`) são salvas imediatamente em armazenamento local (`localStorage` na web / `SharedPreferences` no Android) e sincronizadas automaticamente com `POST /api/settings` assim que a conexão com o servidor estiver ativa.
+
+---
+
+## 6. Compilação, Testes e Distribuição do Aplicativo Android (`android-app/`)
+
+### 6.1 Pré-requisitos de Build (Windows)
+- **JDK 21** (ex.: Microsoft Build of OpenJDK 21 — `JAVA_HOME`)
+- **Android SDK** com `platforms;android-35` e `build-tools;35.0.0` (`ANDROID_HOME`)
+
+### 6.2 Execução de Testes Unitários, Lint e Geração do APK
+```powershell
+$env:JAVA_HOME = "C:\Program Files\Microsoft\jdk-21.0.12.8-hotspot"
+$env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
+cd android-app
+.\gradlew.bat testDebugUnitTest lintDebug assembleDebug
+```
+- Os 15 testes unitários validam decodificação Modbus, cálculo de ETA/benefícios ambientais, fluxo de partículas, paralelismo sem interseção dos cabos duplos, coerência de nuvens vs. clima e o parser de cidades brasileiras (`WeatherLocationParser`).
+- O APK compilado fica disponível em `android-app/app/build/outputs/apk/debug/app-debug.apk`.
+
+### 6.3 Publicação na Release do GitHub (`v1.0.0`)
+```powershell
+Copy-Item -Force .\android-app\app\build\outputs\apk\debug\app-debug.apk .\scripts\bin\TelemetriaFV-v1.0.0.apk
+gh release upload v1.0.0 .\scripts\bin\TelemetriaFV-v1.0.0.apk --clobber
+```
+Para instalar no smartphone Android, basta baixar `TelemetriaFV-v1.0.0.apk` em [GitHub Releases (`v1.0.0`)](https://github.com/felipemmattia/sistema-fotovoltaico-automotivo/releases/tag/v1.0.0) e autorizar a instalação de fontes confiáveis no aparelho.

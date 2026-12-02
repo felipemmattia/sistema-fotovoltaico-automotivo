@@ -4,9 +4,9 @@ Este documento detalha toda a arquitetura de hardware, firmware, redes, backend,
 
 ---
 
-## 1. Visão Geral das 5 Camadas do Sistema
+## 1. Visão Geral das 6 Camadas do Sistema
 
-O sistema foi projetado de ponta a ponta em cinco camadas desacopladas e resilientes:
+O sistema foi projetado de ponta a ponta em seis camadas desacopladas e resilientes:
 
 1. **Camada 1 — Aquisição Embarcada no Veículo (Hardware & Firmware)**:
    - Módulo fotovoltaico de **`200 Wp`** conectado à controladora MPPT **Epever XTRA 2210N** (calibrada para perfil automotivo `12 V / 80 Ah`).
@@ -26,6 +26,9 @@ O sistema foi projetado de ponta a ponta em cinco camadas desacopladas e resilie
 5. **Camada 5 — Dashboard Web Interativo 3D e Rede Mesh Cooperativa P2P (Frontend)**:
    - Interface responsiva em tema claro e escuro ([`index.html`](../dashboard/frontend/index.html), [`css/style.css`](../dashboard/frontend/css/style.css), [`js/app.js`](../dashboard/frontend/js/app.js)) com **Service Worker Offline-First** ([`sw.js`](../dashboard/frontend/sw.js)).
    - Modelos 3D fisicamente baseados em **WebGL PBR (Smith-GGX)** ([`js/models3d.js`](../dashboard/frontend/js/models3d.js)), gráfico histórico interativo em **Chart.js** ([`js/charts.js`](../dashboard/frontend/js/charts.js)) e retransmissão cooperativa multi-salto entre navegadores via **WebRTC DataChannel** ([`js/mesh.js`](../dashboard/frontend/js/mesh.js)).
+6. **Camada 6 — Aplicativo Android Nativo & Integração Meteorológica do Veículo (`android-app/`)**:
+   - Aplicativo nativo em **Kotlin + Jetpack Compose (Material 3)** ([`android-app/README.md`](../android-app/README.md)) conectado ao mesmo túnel HTTPS/WSS 24/7 (com descoberta via `raw.githubusercontent.com` + fallback em `telemetriafv.duckdns.org` e **Ponte Uplink Local ESP32-S3** opcional na rede local).
+   - Renderiza em tempo real a **cena isométrica em corte da Volkswagen Amarok** (`Amarok3DScene.kt`), com reflexo solar proporcional à potência, bateria 3D reativa ao `SOC %`, quatro cabos estritamente paralelos com partículas seguindo a mesma curva matemática do site (`AmarokSceneLogic.kt`), cores de atenção por falha Modbus (`0x3200–0x3202`), tema claro/escuro completo e integração meteorológica via **Open-Meteo WMO** vinculada exclusivamente à localização configurada do veículo (**Araraquara, SP** por padrão, sincronizada via `/api/settings`).
 
 ---
 
@@ -56,10 +59,12 @@ flowchart TD
         VAL -->|"Heartbeat 180s"| OFF["offlineDetector.js"]
     end
 
-    subgraph WEB["4. Acesso Público Mundial & Rede Mesh P2P"]
+    subgraph WEB["4. Clientes Web, App Android & Clima do Veículo"]
         DNS["Domínio Fixo<br/>https://telemetriafv.duckdns.org<br/>(DuckDNS + GitHub Pages)"] -->|"Carrega Frontend + Service Worker"| PEER1["Navegador / Smartphone A<br/>(Nó Repetidor WebRTC)"]
         PEER1 <-->|"REST + WebSocket WSS via Túnel"| CF
         PEER1 <==>|"WebRTC RTCDataChannel P2P<br/>Retransmissão até 3 saltos"| PEER2["Navegador / Smartphone B<br/>(Usuário Distante)"]
+        APP["App Android Nativo<br/>(Kotlin + Jetpack Compose)"] <-->|"REST + WebSocket WSS<br/>+ Ponte Local ESP32"| CF
+        APP -.->|"GET Open-Meteo WMO<br/>(Localização do Veículo: Araraquara, SP)"| METEO["API Open-Meteo<br/>(Clima + Geocoding)"]
     end
 ```
 
@@ -109,8 +114,8 @@ Gravados na EEPROM da Epever via [`scripts/configure_epever_automotive.ps1`](../
 | `POST` | `/api/telemetry/uplink` | `X-Api-Key` (opcional) | Ingestão alternativa via ponte P2P Mesh (*Uplink Bridge*) quando um navegador próximo repassa pacotes ao servidor. |
 | `GET` | `/api/telemetry/latest` | Pública | Retorna a última leitura válida (ou `data: null` quando `offline`), nome do veículo, `status` de heartbeat e quantidade de nós Mesh. |
 | `GET` | `/api/telemetry/history?period=` | Pública | Retorna histórico agregado: `hours` (24 h, buckets de 1 min), `days` (7 d, buckets de 10 min) ou `weeks` (30 d, buckets de 30 min). |
-| `GET` | `/api/settings` | Pública | Retorna as configurações do veículo (`vehicle_name`, `system_voltage`, `battery_capacity_ah`, `solar_kwp`). |
-| `POST` | `/api/settings` | Pública | Atualiza e persiste `data/settings.json`, transmitindo o evento `SETTINGS_UPDATED` a todos os clientes via WebSocket. |
+| `GET` | `/api/settings` | Pública | Retorna as configurações do veículo (`vehicle_name`, `system_voltage`, `battery_capacity_ah`, `solar_kwp`, `vehicle_city`, `vehicle_region`, `vehicle_lat`, `vehicle_lon`). |
+| `POST` / `PUT` | `/api/settings` | Pública | Atualiza e persiste `data/settings.json` (incluindo localização do veículo para o clima), transmitindo o evento `SETTINGS_UPDATE` a todos os clientes via WebSocket. |
 | `GET` | `/api/health` | Pública | Endpoint de saúde utilizado pelo supervisor do túnel (`status: "UP"`, `uptime_seconds`, `offline_detector`, `mesh_nodes`). |
 
 ### 4.2 Eventos WebSocket (`ws://` / `wss://`)

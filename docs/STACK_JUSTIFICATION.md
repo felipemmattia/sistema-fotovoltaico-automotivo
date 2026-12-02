@@ -24,7 +24,10 @@ Este documento apresenta a fundamentação técnica de todas as escolhas de hard
 | **Persistência de Dados** | **Write-Ahead Log (`telemetry_history.jsonl`)** | Append atômico linha a linha imune a corrupção estrutural (ao contrário de bancos relacionais embarcados sem *journaling* rígido em quedas de energia), dispensando compilação nativa de binários C++ no PC da sala de aula. |
 | **Publicação Gratuita 24/7** | **DuckDNS + GitHub Pages + Cloudflare Tunnel** | Elimina custos de hospedagem/domínio e dispensa liberação de portas no firewall do SENAI, mantendo uma URL fixa profissional (`https://telemetriafv.duckdns.org`) com HTTPS ponta a ponta e atualização automática do túnel em `gh-pages/runtime-config.json`. |
 | **Rede Cooperativa P2P** | **WebRTC `RTCDataChannel` + Service Worker** | Transforma cada navegador conectado em nó repetidor multi-salto (até 3 saltos) e mantém ativos estáticos em cache local, garantindo abertura rápida e continuidade de leitura sob conexões móveis instáveis. |
-| **Visualização 3D e Gráficos** | **WebGL PBR Customizado (Smith-GGX) + Canvas 2D + Chart.js** | Renderização 3D física sob medida sem o peso de engines genéricas (`Three.js` / `Babylon.js` exigiriam centenas de KB extras), garantindo carregamento quase instantâneo em smartphones e controle exato de cada efeito visual reativo aos sensores. |
+| **Visualização 3D e Gráficos (Web)** | **WebGL PBR Customizado (Smith-GGX) + Canvas 2D + Chart.js** | Renderização 3D física sob medida sem o peso de engines genéricas (`Three.js` / `Babylon.js` exigiriam centenas de KB extras), garantindo carregamento quase instantâneo em smartphones e controle exato de cada efeito visual reativo aos sensores. |
+| **Aplicativo Mobile Nativo** | **Kotlin + Jetpack Compose (Material 3) + OkHttp** | UI declarativa moderna em 60 fps com suporte nativo a Tema Escuro, animações baseadas em física de mola (*spring*), `StateFlow` reativo, WebSocket `wss://` nativo e zero dependência de WebView. |
+| **Cena Visual da Amarok (Android)** | **Ilustração Isométrica em Corte + Camadas Reativas Canvas 2D** | Substituiu o protótipo inicial de modelo 3D procedural (que apresentava baixa fidelidade visual) por um *cutaway* de alta definição da Amarok Prata com relevo real da bateria, cabos paralelos duplos, reflexo solar dinâmico e clima atmosférico em 60 fps com baixíssimo consumo de bateria. |
+| **Clima Meteorológico do Veículo** | **Open-Meteo API (WMO 4677 + Geocoding)** | API gratuita, aberta, sem chave de API (*API key*) e de alta precisão, consultada diretamente pelas coordenadas da **localização do veículo** (padrão `Araraquara, SP`, `-21,7946, -48,1756`), evitando o erro clássico de geolocalização por IP de operadora/CGNAT ou GPS do celular do espectador. |
 
 ---
 
@@ -71,3 +74,16 @@ Os limites físicos são aplicados em **duas camadas independentes** — primeir
 4. **Eficiência Instantânea de Conversão MPPT:**
    $$\eta_{\text{MPPT}} = \frac{P_{\text{bateria}}}{P_{\text{FV}}} \times 100\%$$
    calculada apenas quando há geração ativa ($P_{\text{FV}} > 1\text{ W}$), evitando divisão por zero à noite ou em ambiente fechado.
+5. **Compensação Térmica da Bateria Automotiva (Sonda NTC):**
+   $$\Delta V_{\text{comp}} = (T_{\text{NTC}} - 25{,}0\,^\circ\text{C}) \times (-3\text{ mV}/^\circ\text{C}/2\text{V}) \times \frac{V_{\text{nom}}}{2}$$
+   Para `12 V` (6 células em série), equivale a $-18\text{ mV}/^\circ\text{C}$ a partir da referência padrão de `25 °C`.
+6. **Benefícios Ambientais Acumulados (Aplicativo Android — `EnergyAnalytics`):**
+   - **$\text{CO}_2$ economizado:** $m_{\text{CO}_2} = E_{\text{total}} \times 0{,}785\text{ kg/kWh}$
+   - **Carvão mineral equivalente poupado:** $m_{\text{carvão}} = E_{\text{total}} \times 0{,}400\text{ kg/kWh}$
+   - **Plantio equivalente em árvores:** $N_{\text{árvores}} = \frac{m_{\text{CO}_2}}{1000} \times 15{,}85$
+7. **Curva Não-Linear de Fluxo de Partículas nos Cabos e Barra de Carga (`SocBarAnimator` / `AmarokSceneLogic`):**
+   - Sem corrente ($I \le 0{,}04\text{ A}$ e $P \le 0{,}25\text{ W}$ ou `offline`): `0` partículas e conduíte translúcido (`alpha = 0,38`).
+   - Com corrente ativa:
+     $$P_{\text{norm}} = \text{clamp}\left(\left(\frac{P_{\text{efetiva}}}{\max(120;\; 0{,}65 \cdot P_{\text{nominal}})}\right)^{0{,}55},\; 0{,}16,\; 1{,}0\right)$$
+     $$\text{partículas} = \text{round}(8 + 20 \cdot P_{\text{norm}}) \qquad v_{\text{base}} = 24 + 120 \cdot P_{\text{norm}}\;(\text{px/s})$$
+   A expoente $0{,}55$ garante sensibilidade visual já em cargas solares leves (`5–20 W`) sem saturar prematuramente antes da potência nominal (`200 Wp`).
