@@ -106,11 +106,11 @@ class TelemetryRepository(private val appContext: Context) {
     }
 
     private fun loadInitialSnapshot(): RepositorySnapshot {
-        // Migração v2: remove cache antigo baseado em IP de operadora (ex.: "Franca") e vincula à localização do veículo (padrão: Araraquara, SP)
+        // Migração v3: garante localização do veículo (padrão Araraquara, SP) e descarta cache antigo do modelo best_match
         val schemaVersion = prefs.getInt("weather_location_schema", 0)
         val rawCustomCity = (prefs.getString("custom_weather_city", "") ?: "").trim()
 
-        if (schemaVersion < 2) {
+        if (schemaVersion < 3) {
             val seedQuery = WeatherLocationParser.parseCityInput(rawCustomCity)
             val seedPreset = WeatherLocationParser.lookupKnownPreset(seedQuery)
             prefs.edit()
@@ -119,7 +119,7 @@ class TelemetryRepository(private val appContext: Context) {
                 .putString("vehicle_region", seedPreset?.region ?: seedQuery.stateCodeHint.ifBlank { DEFAULT_VEHICLE_REGION })
                 .putFloat("vehicle_lat", (seedPreset?.lat ?: DEFAULT_VEHICLE_LAT).toFloat())
                 .putFloat("vehicle_lon", (seedPreset?.lon ?: DEFAULT_VEHICLE_LON).toFloat())
-                .putInt("weather_location_schema", 2)
+                .putInt("weather_location_schema", 3)
                 .apply()
         }
 
@@ -428,7 +428,7 @@ class TelemetryRepository(private val appContext: Context) {
             val coords = resolveCoordinatesForWeather()
             val weatherUrl = String.format(
                 Locale.US,
-                "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,rain,showers,weather_code,cloud_cover,wind_speed_10m&timezone=auto",
+                "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f&models=gfs_seamless&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,rain,showers,weather_code,cloud_cover,wind_speed_10m&timezone=auto",
                 coords.lat,
                 coords.lon
             )

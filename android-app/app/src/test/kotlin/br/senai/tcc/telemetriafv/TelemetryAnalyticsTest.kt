@@ -297,6 +297,10 @@ class TelemetryAnalyticsTest {
 
         assertEquals(WeatherCondition.PARTLY_CLOUDY, WeatherCodeMapper.fromWmoCode(2, precipitationMm = 0.0, cloudCoverPercent = 55))
         assertEquals(WeatherCondition.OVERCAST, WeatherCodeMapper.fromWmoCode(3, precipitationMm = 0.0, cloudCoverPercent = 100))
+        assertEquals("Encoberto", WeatherCondition.OVERCAST.displayLabel(isDay = true))
+        // Garoa fantasma de modelo numerico (WMO 51 com 0,03 mm) deve ser rebaixada para nebulosidade real sem chuva!
+        assertEquals(WeatherCondition.OVERCAST, WeatherCodeMapper.fromWmoCode(51, precipitationMm = 0.03, cloudCoverPercent = 87))
+        assertEquals(WeatherCondition.DRIZZLE, WeatherCodeMapper.fromWmoCode(51, precipitationMm = 0.35, cloudCoverPercent = 95))
         assertEquals(WeatherCondition.RAIN, WeatherCodeMapper.fromWmoCode(3, precipitationMm = 1.2, cloudCoverPercent = 100))
         assertEquals(WeatherCondition.HEAVY_RAIN, WeatherCodeMapper.fromWmoCode(65, precipitationMm = 9.5, cloudCoverPercent = 100))
         assertEquals(WeatherCondition.THUNDERSTORM, WeatherCodeMapper.fromWmoCode(95, precipitationMm = 14.0, cloudCoverPercent = 100))

@@ -29,7 +29,7 @@ enum class WeatherCondition(
     CLEAR("Ensolarado", "Céu limpo"),
     MOSTLY_CLEAR("Poucas nuvens", "Poucas nuvens"),
     PARTLY_CLOUDY("Parc. nublado", "Parc. nublado"),
-    OVERCAST("100% Nublado", "Encoberto"),
+    OVERCAST("Encoberto", "Encoberto"),
     FOG("Neblina", "Neblina"),
     DRIZZLE("Garoa", "Garoa"),
     RAIN("Chovendo", "Chovendo"),
@@ -263,12 +263,20 @@ object WeatherCodeMapper {
         val safePrecip = if (precipitationMm.isFinite()) max(0.0, precipitationMm) else 0.0
         val safeClouds = cloudCoverPercent.coerceIn(0, 100)
 
+        fun fallbackByClouds(): WeatherCondition = when {
+            safeClouds >= 80 -> WeatherCondition.OVERCAST
+            safeClouds >= 45 -> WeatherCondition.PARTLY_CLOUDY
+            safeClouds >= 20 -> WeatherCondition.MOSTLY_CLEAR
+            else -> WeatherCondition.CLEAR
+        }
+
         return when (wmoCode) {
             95, 96, 99 -> WeatherCondition.THUNDERSTORM
             71, 73, 75, 77, 85, 86 -> WeatherCondition.SNOW
             65, 67, 82 -> WeatherCondition.HEAVY_RAIN
-            61, 63, 66, 80, 81 -> WeatherCondition.RAIN
-            51, 53, 55, 56, 57 -> WeatherCondition.DRIZZLE
+            61, 63, 66, 80, 81 -> if (safePrecip < 0.20) fallbackByClouds() else WeatherCondition.RAIN
+            // Filtra traços numéricos de modelo (< 0,20 mm/h) para evitar "garoa fantasma" sem chuva real
+            51, 53, 55, 56, 57 -> if (safePrecip < 0.20) fallbackByClouds() else WeatherCondition.DRIZZLE
             45, 48 -> WeatherCondition.FOG
             3 -> when {
                 safePrecip >= 2.5 -> WeatherCondition.HEAVY_RAIN
@@ -296,12 +304,10 @@ object WeatherCodeMapper {
             else -> when {
                 wmoCode >= 90 -> WeatherCondition.THUNDERSTORM
                 wmoCode in 70..79 -> WeatherCondition.SNOW
-                wmoCode in 60..69 || wmoCode in 80..84 -> WeatherCondition.RAIN
-                wmoCode in 50..59 -> WeatherCondition.DRIZZLE
+                wmoCode in 60..69 || wmoCode in 80..84 -> if (safePrecip < 0.20) fallbackByClouds() else WeatherCondition.RAIN
+                wmoCode in 50..59 -> if (safePrecip < 0.20) fallbackByClouds() else WeatherCondition.DRIZZLE
                 wmoCode in 40..49 -> WeatherCondition.FOG
-                safeClouds >= 85 -> WeatherCondition.OVERCAST
-                safeClouds >= 40 -> WeatherCondition.PARTLY_CLOUDY
-                else -> WeatherCondition.CLEAR
+                else -> fallbackByClouds()
             }
         }
     }
