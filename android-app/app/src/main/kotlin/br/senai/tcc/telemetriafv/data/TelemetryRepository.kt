@@ -1,6 +1,7 @@
 package br.senai.tcc.telemetriafv.data
 
 import android.content.Context
+import br.senai.tcc.telemetriafv.BuildConfig
 import br.senai.tcc.telemetriafv.ui.theme.ThemeMode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -106,11 +107,11 @@ class TelemetryRepository(private val appContext: Context) {
     }
 
     private fun loadInitialSnapshot(): RepositorySnapshot {
-        // Migração v4: garante localização do veículo (Araraquara, SP) e limpa cache antigo para consenso GFS + MET.no
+        // Migração v5: garante localização do veículo (Araraquara, SP) e limpa cache antigo para WeatherAPI.com
         val schemaVersion = prefs.getInt("weather_location_schema", 0)
         val rawCustomCity = (prefs.getString("custom_weather_city", "") ?: "").trim()
 
-        if (schemaVersion < 4) {
+        if (schemaVersion < 5) {
             val seedQuery = WeatherLocationParser.parseCityInput(rawCustomCity)
             val seedPreset = WeatherLocationParser.lookupKnownPreset(seedQuery)
             prefs.edit()
@@ -119,7 +120,7 @@ class TelemetryRepository(private val appContext: Context) {
                 .putString("vehicle_region", seedPreset?.region ?: seedQuery.stateCodeHint.ifBlank { DEFAULT_VEHICLE_REGION })
                 .putFloat("vehicle_lat", (seedPreset?.lat ?: DEFAULT_VEHICLE_LAT).toFloat())
                 .putFloat("vehicle_lon", (seedPreset?.lon ?: DEFAULT_VEHICLE_LON).toFloat())
-                .putInt("weather_location_schema", 4)
+                .putInt("weather_location_schema", 5)
                 .apply()
         }
 
@@ -445,9 +446,45 @@ class TelemetryRepository(private val appContext: Context) {
         }
     }
 
+    private fun fetchWeatherApiCurrent(coords: ResolvedGeoLocation): LocalWeather? {
+        val apiKey = BuildConfig.WEATHERAPI_KEY.trim()
+        if (apiKey.isBlank()) return null
+        return try {
+            val url = String.format(
+                Locale.US,
+                "https://api.weatherapi.com/v1/current.json?key=%s&q=%.4f,%.4f&lang=pt&aqi=no",
+                URLEncoder.encode(apiKey, "UTF-8"),
+                coords.lat,
+                coords.lon
+            )
+            httpClient.newCall(Request.Builder().url(url).get().build()).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                TelemetryJsonParser.parseWeatherApiCurrent(
+                    root = JSONObject(resp.body?.string().orEmpty()),
+                    cityName = coords.city,
+                    regionCode = coords.region,
+                    fallbackLat = coords.lat,
+                    fallbackLon = coords.lon
+                )
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private suspend fun fetchLocalWeather() = withContext(Dispatchers.IO) {
         try {
             val coords = resolveCoordinatesForWeather()
+
+            // 1. Provedor principal de alta precisão: WeatherAPI.com (estações locais + radar + satélite)
+            val fromWeatherApi = fetchWeatherApiCurrent(coords)
+            if (fromWeatherApi != null) {
+                prefs.edit().putString("cached_weather_json", TelemetryJsonParser.serializeWeather(fromWeatherApi)).apply()
+                _state.update { it.copy(weather = fromWeatherApi) }
+                return@withContext
+            }
+
+            // 2. Fallback automático gratuito (sem chave): Open-Meteo GFS Seamless + MET.no (Yr.no)
             val weatherUrl = String.format(
                 Locale.US,
                 "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f&models=gfs_seamless&current=temperature_2m,relative_humidity_2m,apparent_temperature,is_day,precipitation,rain,showers,weather_code,cloud_cover,wind_speed_10m&timezone=auto",

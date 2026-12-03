@@ -318,6 +318,55 @@ object WeatherConsensus {
     }
 }
 
+object WeatherApiCodeMapper {
+    /**
+     * Converte códigos oficiais da WeatherAPI.com (1000..1282) para WeatherCondition,
+     * respeitando will_it_rain e precip_mm para não exibir chuva ativa quando há apenas
+     * baixa chance de pancada isolada.
+     */
+    fun fromConditionCode(
+        code: Int,
+        precipitationMm: Double = 0.0,
+        cloudCoverPercent: Int = 0,
+        willItRain: Boolean = true
+    ): WeatherCondition {
+        val safePrecip = if (precipitationMm.isFinite()) max(0.0, precipitationMm) else 0.0
+        val safeClouds = cloudCoverPercent.coerceIn(0, 100)
+
+        fun byClouds(): WeatherCondition = when {
+            safeClouds >= 80 -> WeatherCondition.OVERCAST
+            safeClouds >= 45 -> WeatherCondition.PARTLY_CLOUDY
+            safeClouds >= 20 -> WeatherCondition.MOSTLY_CLEAR
+            else -> WeatherCondition.CLEAR
+        }
+
+        return when (code) {
+            1000 -> WeatherCondition.CLEAR
+            1003 -> if (safeClouds < 30) WeatherCondition.MOSTLY_CLEAR else WeatherCondition.PARTLY_CLOUDY
+            1006 -> if (safeClouds >= 80) WeatherCondition.OVERCAST else WeatherCondition.PARTLY_CLOUDY
+            1009 -> WeatherCondition.OVERCAST
+            1030, 1135, 1147 -> WeatherCondition.FOG
+            1087, 1273, 1276, 1279, 1282 -> WeatherCondition.THUNDERSTORM
+            1066, 1069, 1072, 1114, 1117, 1204, 1207, 1210, 1213, 1216, 1219, 1222, 1225, 1237, 1249, 1252, 1255, 1258, 1261, 1264 ->
+                WeatherCondition.SNOW
+            1192, 1195, 1201, 1243, 1246 -> WeatherCondition.HEAVY_RAIN
+            1183, 1186, 1189, 1198 -> WeatherCondition.RAIN
+            // Pancada isolada / chuva fraca passageira: só anima chuva se confirmada (willItRain ou >= 0,8 mm)
+            1063, 1180, 1240 -> when {
+                safePrecip >= 0.8 -> WeatherCondition.RAIN
+                willItRain && safePrecip >= 0.25 -> WeatherCondition.DRIZZLE
+                else -> byClouds()
+            }
+            1150, 1153, 1168, 1171 -> when {
+                safePrecip >= 0.6 -> WeatherCondition.RAIN
+                willItRain && safePrecip >= 0.20 -> WeatherCondition.DRIZZLE
+                else -> byClouds()
+            }
+            else -> byClouds()
+        }
+    }
+}
+
 object WeatherCodeMapper {
     /**
      * Converte códigos meteorológicos WMO 4677 (Open-Meteo) + precipitação/nebulosidade
@@ -812,6 +861,57 @@ object TelemetryJsonParser {
             )
         }
         return list
+    }
+
+    /**
+     * Faz o parse da resposta da WeatherAPI.com (/v1/current.json?key=...&q=lat,lon&lang=pt&aqi=no).
+     */
+    fun parseWeatherApiCurrent(
+        root: JSONObject?,
+        cityName: String,
+        regionCode: String = DEFAULT_VEHICLE_REGION,
+        fallbackLat: Double = DEFAULT_VEHICLE_LAT,
+        fallbackLon: Double = DEFAULT_VEHICLE_LON,
+        nowEpochSec: Long = System.currentTimeMillis() / 1000L
+    ): LocalWeather? {
+        val current = root?.optJSONObject("current") ?: return null
+        val loc = root.optJSONObject("location")
+        val condObj = current.optJSONObject("condition")
+
+        val temp = current.optDouble("temp_c", Double.NaN).takeIf { it.isFinite() }?.coerceIn(-45.0, 60.0) ?: return null
+        val feels = current.optDouble("feelslike_c", Double.NaN).takeIf { it.isFinite() }?.coerceIn(-55.0, 65.0)
+        val clouds = current.optInt("cloud", 20).coerceIn(0, 100)
+        val precip = current.optDouble("precip_mm", 0.0).let { if (it.isFinite()) it.coerceAtLeast(0.0) else 0.0 }
+        val wind = current.optDouble("wind_kph", 8.0).let { if (it.isFinite()) it.coerceIn(0.0, 220.0) else 8.0 }
+        val humidity = current.optInt("humidity", 60).coerceIn(0, 100)
+        val isDay = current.optInt("is_day", 1) != 0
+        val condCode = condObj?.optInt("code", 1000) ?: 1000
+        val willItRain = if (current.has("will_it_rain")) current.optInt("will_it_rain", 1) != 0 else true
+        val lat = loc?.optDouble("lat", fallbackLat)?.takeIf { it.isFinite() } ?: fallbackLat
+        val lon = loc?.optDouble("lon", fallbackLon)?.takeIf { it.isFinite() } ?: fallbackLon
+
+        return LocalWeather(
+            condition = WeatherApiCodeMapper.fromConditionCode(
+                code = condCode,
+                precipitationMm = precip,
+                cloudCoverPercent = clouds,
+                willItRain = willItRain
+            ),
+            wmoCode = condCode,
+            temperatureC = temp,
+            apparentTempC = feels,
+            cloudCoverPercent = clouds,
+            precipitationMm = precip,
+            windSpeedKmh = wind,
+            humidityPercent = humidity,
+            isDay = isDay,
+            cityName = cityName.ifBlank { loc?.optString("name", DEFAULT_VEHICLE_CITY) ?: DEFAULT_VEHICLE_CITY },
+            regionCode = regionCode,
+            latitude = lat,
+            longitude = lon,
+            updatedEpochSec = current.optLong("last_updated_epoch", nowEpochSec).takeIf { it > 0L } ?: nowEpochSec,
+            isLiveFetched = true
+        )
     }
 
     /**

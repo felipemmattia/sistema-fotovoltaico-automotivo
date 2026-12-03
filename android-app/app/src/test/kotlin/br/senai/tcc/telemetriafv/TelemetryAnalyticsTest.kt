@@ -12,6 +12,7 @@ import br.senai.tcc.telemetriafv.data.TelemetryReading
 import br.senai.tcc.telemetriafv.data.GeocodeCandidate
 import br.senai.tcc.telemetriafv.data.MetNoSnapshot
 import br.senai.tcc.telemetriafv.data.VehicleSettings
+import br.senai.tcc.telemetriafv.data.WeatherApiCodeMapper
 import br.senai.tcc.telemetriafv.data.WeatherCodeMapper
 import br.senai.tcc.telemetriafv.data.WeatherCondition
 import br.senai.tcc.telemetriafv.data.WeatherConsensus
@@ -332,6 +333,13 @@ class TelemetryAnalyticsTest {
         assertEquals(74, merged.cloudCoverPercent)
         assertEquals(0.0, merged.precipitationMm, 0.001)
         assertEquals(gfsBase, WeatherConsensus.merge(gfsBase, null))
+
+        // WeatherAPI.com mapper: sol (1000), encoberto (1009), pancada isolada sem chuva ativa (1240 + willItRain=false -> Parc. nublado), chuva real (1189) e trovoada (1276)
+        assertEquals(WeatherCondition.CLEAR, WeatherApiCodeMapper.fromConditionCode(1000, 0.0, 5, false))
+        assertEquals(WeatherCondition.OVERCAST, WeatherApiCodeMapper.fromConditionCode(1009, 0.0, 90, false))
+        assertEquals(WeatherCondition.PARTLY_CLOUDY, WeatherApiCodeMapper.fromConditionCode(1240, 0.5, 64, willItRain = false))
+        assertEquals(WeatherCondition.RAIN, WeatherApiCodeMapper.fromConditionCode(1189, 2.4, 95, willItRain = true))
+        assertEquals(WeatherCondition.THUNDERSTORM, WeatherApiCodeMapper.fromConditionCode(1276, 8.0, 100, willItRain = true))
     }
 
     @Test

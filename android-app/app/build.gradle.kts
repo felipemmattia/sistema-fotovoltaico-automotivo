@@ -1,8 +1,18 @@
+import java.util.Properties
+
 plugins {
   alias(libs.plugins.android.application)
   alias(libs.plugins.compose.compiler)
   alias(libs.plugins.kotlin.serialization)
 }
+
+val localProps = Properties().apply {
+  val f = rootProject.file("local.properties")
+  if (f.exists()) f.inputStream().use { load(it) }
+}
+val weatherApiKey = (localProps.getProperty("WEATHERAPI_KEY")
+  ?: System.getenv("WEATHERAPI_KEY")
+  ?: "").trim()
 
 android {
   namespace = "br.senai.tcc.telemetriafv"
@@ -13,6 +23,7 @@ android {
     targetSdk = 36
     versionCode = 1
     versionName = "1.0.0"
+    buildConfigField("String", "WEATHERAPI_KEY", "\"$weatherApiKey\"")
   }
 
   buildTypes {
@@ -28,7 +39,7 @@ android {
   buildFeatures {
     compose = true
     aidl = false
-    buildConfig = false
+    buildConfig = true
     shaders = false
   }
 

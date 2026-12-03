@@ -13,6 +13,8 @@ node_modules/
 **/.env.*
 esphome/secrets.yaml
 **/secrets.yaml
+local.properties
+**/local.properties
 
 # Dados locais de telemetria em execução e binários auxiliares
 dashboard/backend/data/telemetry_history.jsonl
