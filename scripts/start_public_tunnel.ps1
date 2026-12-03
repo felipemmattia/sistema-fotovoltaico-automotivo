@@ -197,18 +197,37 @@ function Publish-TunnelEndpoint([string]$tunnelUrl) {
 
     $ghExe = $script:GhExe
     if (-not $ghExe) { $ghExe = "gh" }
+
+    for ($attempt = 1; $attempt -le 4; $attempt++) {
+        try {
+            $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($jsonContent))
+            $existing = & $ghExe api "repos/felipemmattia/sistema-fotovoltaico-automotivo/contents/runtime-config.json?ref=gh-pages" 2>$null | ConvertFrom-Json
+            if ($existing -and $existing.sha) {
+                & $ghExe api --method PUT "repos/felipemmattia/sistema-fotovoltaico-automotivo/contents/runtime-config.json" `
+                    -f message="chore: update live classroom tunnel endpoint" `
+                    -f content="$b64" `
+                    -f sha="$($existing.sha)" `
+                    -f branch="gh-pages" 2>$null | Out-Null
+                if ($LASTEXITCODE -eq 0) {
+                    Write-Host "[OK] https://$duckDomain.duckdns.org conectado ao tunel $tunnelUrl" -ForegroundColor Green
+                    return $true
+                }
+            }
+        } catch {}
+        Start-Sleep -Seconds (5 * $attempt)
+    }
+    Write-Host "[AVISO] Falha temporaria ao publicar no GitHub; nova tentativa automatica em breve." -ForegroundColor Yellow
+    return $false
+}
+
+function Test-GitHubPointsToTunnel([string]$expectedUrl) {
     try {
-        $b64 = [Convert]::ToBase64String([Text.Encoding]::UTF8.GetBytes($jsonContent))
-        $existing = & $ghExe api "repos/felipemmattia/sistema-fotovoltaico-automotivo/contents/runtime-config.json?ref=gh-pages" 2>$null | ConvertFrom-Json
-        if ($existing -and $existing.sha) {
-            & $ghExe api --method PUT "repos/felipemmattia/sistema-fotovoltaico-automotivo/contents/runtime-config.json" `
-                -f message="chore: update live classroom tunnel endpoint" `
-                -f content="$b64" `
-                -f sha="$($existing.sha)" `
-                -f branch="gh-pages" 2>$null | Out-Null
-            Write-Host "[OK] https://$duckDomain.duckdns.org conectado ao tunel $tunnelUrl" -ForegroundColor Green
-        }
-    } catch {}
+        $ts = [DateTimeOffset]::UtcNow.ToUnixTimeMilliseconds()
+        $raw = Invoke-RestMethod -Uri "https://raw.githubusercontent.com/felipemmattia/sistema-fotovoltaico-automotivo/gh-pages/runtime-config.json?_=$ts" -TimeoutSec 8 -ErrorAction Stop
+        return ($raw -and $raw.tunnel_url -eq $expectedUrl)
+    } catch {
+        return $true
+    }
 }
 
 Ensure-BackendRunning | Out-Null
@@ -232,8 +251,11 @@ while ($true) {
         -WindowStyle Hidden -PassThru
 
     $publishedUrl = $null
+    $isSyncedToGitHub = $false
     $failCount = 0
+    $tunnelStartedAt = [DateTime]::UtcNow
     $lastHealthCheck = [DateTime]::UtcNow
+    $lastGitHubSyncCheck = [DateTime]::UtcNow
 
     while ($proc -and (-not $proc.HasExited)) {
         if ((-not $publishedUrl) -and (Test-Path $tunnelLog)) {
@@ -241,9 +263,17 @@ while ($true) {
             if ($logText -match "(https://[a-zA-Z0-9-]+\.trycloudflare\.com)") {
                 $publishedUrl = $Matches[1]
                 Write-Host "[OK] Tunel ativo estabelecido: $publishedUrl" -ForegroundColor Cyan
-                Publish-TunnelEndpoint -tunnelUrl $publishedUrl
+                $isSyncedToGitHub = Publish-TunnelEndpoint -tunnelUrl $publishedUrl
                 $lastHealthCheck = [DateTime]::UtcNow
+                $lastGitHubSyncCheck = [DateTime]::UtcNow
+            } elseif (([DateTime]::UtcNow - $tunnelStartedAt).TotalSeconds -ge 45) {
+                Write-Host "[24/7] Sem URL do tunel apos 45s (rede inicializando). Reiniciando cloudflared..." -ForegroundColor Yellow
+                Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
+                break
             }
+        } elseif ($publishedUrl -and (-not $isSyncedToGitHub) -and (([DateTime]::UtcNow - $lastGitHubSyncCheck).TotalSeconds -ge 20)) {
+            $lastGitHubSyncCheck = [DateTime]::UtcNow
+            $isSyncedToGitHub = Publish-TunnelEndpoint -tunnelUrl $publishedUrl
         } elseif ($publishedUrl -and (([DateTime]::UtcNow - $lastHealthCheck).TotalSeconds -ge 45)) {
             $lastHealthCheck = [DateTime]::UtcNow
             # Garante primeiro que o backend local esta ativo antes de testar o tunel externo
@@ -262,6 +292,14 @@ while ($true) {
                 Write-Host "[24/7] Reconectando tunel apos mudanca de rede ou suspensao..." -ForegroundColor Yellow
                 Stop-Process -Id $proc.Id -Force -ErrorAction SilentlyContinue
                 break
+            }
+            # A cada 3 minutos, verifica se o GitHub gh-pages ainda aponta para este tunel (evita ficar dessincronizado apos boot/oscilacao)
+            if (([DateTime]::UtcNow - $lastGitHubSyncCheck).TotalSeconds -ge 180) {
+                $lastGitHubSyncCheck = [DateTime]::UtcNow
+                if (-not (Test-GitHubPointsToTunnel -expectedUrl $publishedUrl)) {
+                    Write-Host "[24/7] runtime-config.json dessincronizado no GitHub. Republicando tunel atual..." -ForegroundColor Yellow
+                    $isSyncedToGitHub = Publish-TunnelEndpoint -tunnelUrl $publishedUrl
+                }
             }
         }
         Start-Sleep -Seconds 3
