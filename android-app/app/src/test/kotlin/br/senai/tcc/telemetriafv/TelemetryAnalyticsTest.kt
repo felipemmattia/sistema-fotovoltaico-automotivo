@@ -10,9 +10,11 @@ import br.senai.tcc.telemetriafv.data.ModbusDiagnosticsDecoder
 import br.senai.tcc.telemetriafv.data.RepositorySnapshot
 import br.senai.tcc.telemetriafv.data.TelemetryReading
 import br.senai.tcc.telemetriafv.data.GeocodeCandidate
+import br.senai.tcc.telemetriafv.data.MetNoSnapshot
 import br.senai.tcc.telemetriafv.data.VehicleSettings
 import br.senai.tcc.telemetriafv.data.WeatherCodeMapper
 import br.senai.tcc.telemetriafv.data.WeatherCondition
+import br.senai.tcc.telemetriafv.data.WeatherConsensus
 import br.senai.tcc.telemetriafv.data.WeatherLocationParser
 import br.senai.tcc.telemetriafv.ui.AppUiState
 import br.senai.tcc.telemetriafv.ui.BenchSimulatorState
@@ -306,6 +308,30 @@ class TelemetryAnalyticsTest {
         assertEquals(WeatherCondition.THUNDERSTORM, WeatherCodeMapper.fromWmoCode(95, precipitationMm = 14.0, cloudCoverPercent = 100))
         assertEquals(WeatherCondition.FOG, WeatherCodeMapper.fromWmoCode(45, precipitationMm = Double.NaN, cloudCoverPercent = -10))
         assertEquals(WeatherCondition.SNOW, WeatherCodeMapper.fromWmoCode(75, precipitationMm = 2.0, cloudCoverPercent = 150))
+
+        // Consenso GFS + MET.no reduz distorção de nuvens (84% + 62% -> 74%) e filtra traço de chuva divergente
+        val gfsBase = LocalWeather(
+            condition = WeatherCondition.OVERCAST,
+            wmoCode = 3,
+            temperatureC = 28.8,
+            cloudCoverPercent = 84,
+            precipitationMm = 0.0,
+            humidityPercent = 58,
+            windSpeedKmh = 4.3
+        )
+        val metNo = MetNoSnapshot(
+            temperatureC = 27.0,
+            cloudCoverPercent = 62,
+            precipitationMm = 0.0,
+            humidityPercent = 70,
+            windSpeedKmh = 5.0,
+            symbolCode = "partlycloudy_day"
+        )
+        val merged = WeatherConsensus.merge(gfsBase, metNo)
+        assertEquals(WeatherCondition.PARTLY_CLOUDY, merged.condition)
+        assertEquals(74, merged.cloudCoverPercent)
+        assertEquals(0.0, merged.precipitationMm, 0.001)
+        assertEquals(gfsBase, WeatherConsensus.merge(gfsBase, null))
     }
 
     @Test

@@ -106,11 +106,11 @@ class TelemetryRepository(private val appContext: Context) {
     }
 
     private fun loadInitialSnapshot(): RepositorySnapshot {
-        // Migração v3: garante localização do veículo (padrão Araraquara, SP) e descarta cache antigo do modelo best_match
+        // Migração v4: garante localização do veículo (Araraquara, SP) e limpa cache antigo para consenso GFS + MET.no
         val schemaVersion = prefs.getInt("weather_location_schema", 0)
         val rawCustomCity = (prefs.getString("custom_weather_city", "") ?: "").trim()
 
-        if (schemaVersion < 3) {
+        if (schemaVersion < 4) {
             val seedQuery = WeatherLocationParser.parseCityInput(rawCustomCity)
             val seedPreset = WeatherLocationParser.lookupKnownPreset(seedQuery)
             prefs.edit()
@@ -119,7 +119,7 @@ class TelemetryRepository(private val appContext: Context) {
                 .putString("vehicle_region", seedPreset?.region ?: seedQuery.stateCodeHint.ifBlank { DEFAULT_VEHICLE_REGION })
                 .putFloat("vehicle_lat", (seedPreset?.lat ?: DEFAULT_VEHICLE_LAT).toFloat())
                 .putFloat("vehicle_lon", (seedPreset?.lon ?: DEFAULT_VEHICLE_LON).toFloat())
-                .putInt("weather_location_schema", 3)
+                .putInt("weather_location_schema", 4)
                 .apply()
         }
 
@@ -423,6 +423,28 @@ class TelemetryRepository(private val appContext: Context) {
         )
     }
 
+    private fun fetchMetNoSnapshot(lat: Double, lon: Double): MetNoSnapshot? {
+        return try {
+            val url = String.format(
+                Locale.US,
+                "https://api.met.no/weatherapi/locationforecast/2.0/compact?lat=%.4f&lon=%.4f",
+                lat,
+                lon
+            )
+            val req = Request.Builder()
+                .url(url)
+                .header("User-Agent", "TelemetriaFV-TCC-SENAI/1.0 github.com/felipemmattia/sistema-fotovoltaico-automotivo")
+                .get()
+                .build()
+            httpClient.newCall(req).execute().use { resp ->
+                if (!resp.isSuccessful) return null
+                TelemetryJsonParser.parseMetNoWeather(JSONObject(resp.body?.string().orEmpty()))
+            }
+        } catch (_: Exception) {
+            null
+        }
+    }
+
     private suspend fun fetchLocalWeather() = withContext(Dispatchers.IO) {
         try {
             val coords = resolveCoordinatesForWeather()
@@ -443,8 +465,10 @@ class TelemetryRepository(private val appContext: Context) {
                         fallbackLon = coords.lon
                     )
                     if (parsed != null) {
-                        prefs.edit().putString("cached_weather_json", TelemetryJsonParser.serializeWeather(parsed)).apply()
-                        _state.update { it.copy(weather = parsed) }
+                        val metNo = fetchMetNoSnapshot(coords.lat, coords.lon)
+                        val consensus = WeatherConsensus.merge(parsed, metNo)
+                        prefs.edit().putString("cached_weather_json", TelemetryJsonParser.serializeWeather(consensus)).apply()
+                        _state.update { it.copy(weather = consensus) }
                     }
                 }
             }

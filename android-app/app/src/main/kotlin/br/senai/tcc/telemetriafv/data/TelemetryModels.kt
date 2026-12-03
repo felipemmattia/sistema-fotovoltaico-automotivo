@@ -250,6 +250,74 @@ object WeatherLocationParser {
     }
 }
 
+data class MetNoSnapshot(
+    val temperatureC: Double,
+    val cloudCoverPercent: Int? = null,
+    val precipitationMm: Double = 0.0,
+    val humidityPercent: Int? = null,
+    val windSpeedKmh: Double? = null,
+    val symbolCode: String = ""
+)
+
+/**
+ * Consenso meteorológico gratuito (sem API key) combinando Open-Meteo (NOAA GFS Seamless)
+ * e MET.no / Yr.no (Instituto Meteorológico da Noruega) para reduzir distorções de nuvens e falsas garoas.
+ */
+object WeatherConsensus {
+    fun merge(primary: LocalWeather, metNo: MetNoSnapshot?): LocalWeather {
+        if (metNo == null) return primary
+
+        val mergedTemp = (primary.temperatureC * 0.65 + metNo.temperatureC * 0.35).coerceIn(-45.0, 60.0)
+        val mergedClouds = if (metNo.cloudCoverPercent != null) {
+            (primary.cloudCoverPercent * 0.55 + metNo.cloudCoverPercent * 0.45).roundToInt().coerceIn(0, 100)
+        } else {
+            primary.cloudCoverPercent
+        }
+        val mergedHumidity = if (metNo.humidityPercent != null) {
+            (primary.humidityPercent * 0.60 + metNo.humidityPercent * 0.40).roundToInt().coerceIn(0, 100)
+        } else {
+            primary.humidityPercent
+        }
+        val mergedWind = if (metNo.windSpeedKmh != null) {
+            (primary.windSpeedKmh * 0.60 + metNo.windSpeedKmh * 0.40).coerceIn(0.0, 220.0)
+        } else {
+            primary.windSpeedKmh
+        }
+
+        // Precipitação: evita falso positivo quando apenas 1 modelo indica traço leve e o outro marca 0,0 mm
+        val p1 = primary.precipitationMm.coerceAtLeast(0.0)
+        val p2 = metNo.precipitationMm.coerceAtLeast(0.0)
+        val mergedPrecip = when {
+            p1 >= 0.4 && p2 >= 0.2 -> max(p1, p2)
+            p1 == 0.0 && p2 < 0.5 -> 0.0
+            p2 == 0.0 && p1 < 0.5 -> 0.0
+            else -> (p1 + p2) * 0.5
+        }
+
+        val sym = metNo.symbolCode.lowercase(Locale.ROOT)
+        val mergedCondition = when {
+            primary.condition == WeatherCondition.THUNDERSTORM || sym.contains("thunder") -> WeatherCondition.THUNDERSTORM
+            mergedPrecip >= 3.0 -> WeatherCondition.HEAVY_RAIN
+            mergedPrecip >= 0.5 -> WeatherCondition.RAIN
+            mergedPrecip >= 0.2 -> WeatherCondition.DRIZZLE
+            primary.condition == WeatherCondition.FOG || sym.contains("fog") -> WeatherCondition.FOG
+            mergedClouds >= 80 -> WeatherCondition.OVERCAST
+            mergedClouds >= 45 -> WeatherCondition.PARTLY_CLOUDY
+            mergedClouds >= 20 -> WeatherCondition.MOSTLY_CLEAR
+            else -> WeatherCondition.CLEAR
+        }
+
+        return primary.copy(
+            condition = mergedCondition,
+            temperatureC = mergedTemp,
+            cloudCoverPercent = mergedClouds,
+            precipitationMm = mergedPrecip,
+            humidityPercent = mergedHumidity,
+            windSpeedKmh = mergedWind
+        )
+    }
+}
+
 object WeatherCodeMapper {
     /**
      * Converte códigos meteorológicos WMO 4677 (Open-Meteo) + precipitação/nebulosidade
@@ -790,6 +858,34 @@ object TelemetryJsonParser {
             longitude = lon,
             updatedEpochSec = nowEpochSec,
             isLiveFetched = true
+        )
+    }
+
+    /**
+     * Faz o parse da API gratuita MET.no / Yr.no (Locationforecast 2.0 compact, sem API key)
+     * para cruzamento de consenso com o Open-Meteo GFS Seamless.
+     */
+    fun parseMetNoWeather(root: JSONObject?): MetNoSnapshot? {
+        val ts0 = root?.optJSONObject("properties")
+            ?.optJSONArray("timeseries")
+            ?.optJSONObject(0)
+            ?.optJSONObject("data") ?: return null
+        val details = ts0.optJSONObject("instant")?.optJSONObject("details") ?: return null
+        val temp = details.optDouble("air_temperature", Double.NaN).takeIf { it.isFinite() } ?: return null
+        val clouds = details.optDouble("cloud_area_fraction", Double.NaN).takeIf { it.isFinite() }?.roundToInt()?.coerceIn(0, 100)
+        val humidity = details.optDouble("relative_humidity", Double.NaN).takeIf { it.isFinite() }?.roundToInt()?.coerceIn(0, 100)
+        val windMs = details.optDouble("wind_speed", Double.NaN).takeIf { it.isFinite() }
+        val next1h = ts0.optJSONObject("next_1_hours")
+        val precip1h = next1h?.optJSONObject("details")?.optDouble("precipitation_amount", 0.0)?.takeIf { it.isFinite() }?.coerceAtLeast(0.0) ?: 0.0
+        val symbol = next1h?.optJSONObject("summary")?.optString("symbol_code", "").orEmpty()
+
+        return MetNoSnapshot(
+            temperatureC = temp.coerceIn(-45.0, 60.0),
+            cloudCoverPercent = clouds,
+            precipitationMm = precip1h,
+            humidityPercent = humidity,
+            windSpeedKmh = windMs?.let { (it * 3.6).coerceIn(0.0, 220.0) },
+            symbolCode = symbol
         )
     }
 
