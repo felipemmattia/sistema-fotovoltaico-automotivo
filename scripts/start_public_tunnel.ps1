@@ -11,7 +11,8 @@
 
 param(
     [int]$LocalPort = 3000,
-    [switch]$RegisterStartup = $true
+    [switch]$RegisterStartup = $true,
+    [switch]$Background = $false
 )
 
 $ErrorActionPreference = "SilentlyContinue"
@@ -21,11 +22,18 @@ $backendDir = Join-Path $projectRoot "dashboard\backend"
 $binDir = Join-Path $PSScriptRoot "bin"
 $cloudflaredExe = Join-Path $binDir "cloudflared.exe"
 $tunnelLog = Join-Path $binDir "tunnel_live.log"
+$supervisorLog = Join-Path $binDir "supervisor.log"
 $envDuckFile = Join-Path $projectRoot ".env.duckdns"
 
 if (-not (Test-Path $binDir)) {
     New-Item -ItemType Directory -Path $binDir -Force | Out-Null
 }
+
+function Write-SupLog([string]$msg) {
+    $ts = (Get-Date).ToString("yyyy-MM-dd HH:mm:ss")
+    Add-Content -Path $supervisorLog -Value "[$ts] $msg" -ErrorAction SilentlyContinue
+}
+Write-SupLog "Supervisor iniciado (PID=$PID, Background=$Background)"
 
 # 0. Garante Node.js e GitHub CLI portateis (funciona sem winget e sem permissao de Administrador!)
 function Ensure-PortableNode {
@@ -84,15 +92,19 @@ function Ensure-PortableGh {
 $script:NodeExe = Ensure-PortableNode
 $script:GhExe = Ensure-PortableGh
 
-# Verifica login no GitHub CLI na primeira execucao interativa
-try {
-    & $script:GhExe auth status 2>$null | Out-Null
-    if ($LASTEXITCODE -ne 0) {
-        Write-Host ""
-        Write-Host "[ACAO NECESSARIA] Faca login no GitHub UMA UNICA VEZ para publicar o tunel automaticamente:" -ForegroundColor Yellow
-        & $script:GhExe auth login --hostname github.com --git-protocol https --web
-    }
-} catch {}
+# Verifica login no GitHub CLI SOMENTE em execucao interativa e se o arquivo hosts.yml ainda nao existir.
+# Em modo Background (shell:startup oculto), NUNCA bloqueia esperando Enter caso a rede ainda esteja subindo no boot!
+$ghHostsFile = Join-Path $env:APPDATA "GitHub CLI\hosts.yml"
+if ((-not $Background) -and (-not (Test-Path $ghHostsFile))) {
+    try {
+        & $script:GhExe auth status 2>$null | Out-Null
+        if ($LASTEXITCODE -ne 0) {
+            Write-Host ""
+            Write-Host "[ACAO NECESSARIA] Faca login no GitHub UMA UNICA VEZ para publicar o tunel automaticamente:" -ForegroundColor Yellow
+            & $script:GhExe auth login --hostname github.com --git-protocol https --web
+        }
+    } catch {}
+}
 
 # 1. Registra PID atual do supervisor
 $pidFile = Join-Path $binDir "supervisor.pid"
@@ -113,7 +125,7 @@ if ($RegisterStartup) {
         $wsh = New-Object -ComObject WScript.Shell
         $shortcut = $wsh.CreateShortcut($lnkPath)
         $shortcut.TargetPath = "powershell.exe"
-        $shortcut.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$scriptPath`""
+        $shortcut.Arguments = "-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File `"$scriptPath`" -Background"
         $shortcut.WorkingDirectory = $projectRoot
         $shortcut.WindowStyle = 7
         $shortcut.Description = "Inicia automaticamente em segundo plano o Servidor e Tunel 24/7 do Sistema Fotovoltaico Automotivo"
@@ -210,6 +222,7 @@ function Publish-TunnelEndpoint([string]$tunnelUrl) {
                     -f branch="gh-pages" 2>$null | Out-Null
                 if ($LASTEXITCODE -eq 0) {
                     Write-Host "[OK] https://$duckDomain.duckdns.org conectado ao tunel $tunnelUrl" -ForegroundColor Green
+                    Write-SupLog "PUBLICADO_OK: $tunnelUrl"
                     return $true
                 }
             }
@@ -217,6 +230,7 @@ function Publish-TunnelEndpoint([string]$tunnelUrl) {
         Start-Sleep -Seconds (5 * $attempt)
     }
     Write-Host "[AVISO] Falha temporaria ao publicar no GitHub; nova tentativa automatica em breve." -ForegroundColor Yellow
+    Write-SupLog "PUBLICACAO_FALHOU_TEMP: $tunnelUrl"
     return $false
 }
 
