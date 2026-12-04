@@ -3,7 +3,7 @@
 Aplicativo Android nativo desenvolvido em **Kotlin + Jetpack Compose (Material 3)** para monitoramento em tempo real, diagnóstico Modbus RTU, análise energética e visualização isométrica interativa do sistema fotovoltaico instalado na **Volkswagen Amarok (Prata)** (`200 Wp` / `12 V` / `80 Ah` / **Epever XTRA 2210N** / **Waveshare ESP32-S3-RS485-CAN**), operando em **Araraquara, SP**.
 
 - **Download do APK pronto:** [GitHub Releases — `v1.0.0` (`TelemetriaFV-v1.0.0.apk`)](https://github.com/felipemmattia/sistema-fotovoltaico-automotivo/releases/tag/v1.0.0)
-- **Requisitos mínimos:** Android 8.0 (API 26) ou superior (`compileSdk 35`, `targetSdk 35`, `JDK 21`).
+- **Requisitos mínimos:** Android 8.0 (API 26) ou superior (`compileSdk 36`, `targetSdk 36`, `JDK 21`).
 - **Permissões mínimas:** apenas `INTERNET`, `ACCESS_NETWORK_STATE` e `ACCESS_WIFI_STATE` (não exige permissão de GPS do celular, pois o clima é vinculado diretamente à localização do veículo).
 
 ---
@@ -15,7 +15,7 @@ Aplicativo Android nativo desenvolvido em **Kotlin + Jetpack Compose (Material 3
      - Placa solar fotovoltaica `200 Wp` no teto com **reflexo solar dinâmico e varredura especular** proporcionais à potência instantânea gerada (`pv_power`).
      - Corte translúcido (*cutaway*) exibindo a **Controladora MPPT Epever XTRA 2210N** na cabine e a **Bateria Automotiva 12V 80Ah** no cofre do motor, cujo **nível interno sobe e desce em perspectiva 3D conforme a carga atual (`SOC %`)**, preservando relevo real sobre a carcaça.
      - **Quatro cabos estritamente paralelos (2 Painel → MPPT e 2 MPPT → Bateria):** trilhas internas e externas mantendo afastamento constante (~`6 px`) em todas as retas e curvas sem cruzamento, com partículas luminosas seguindo a curva matemática do `SocBarAnimator` do site (variando quantidade e velocidade conforme a potência de carregamento) e ficando **translúcidos (porém visíveis)** quando não há corrente (`0 A` / `0 W`).
-     - **Ambiente climático vinculado à localização do veículo (Open-Meteo WMO, padrão `Araraquara, SP`):** altera dinamicamente o ambiente ao redor da Amarok — **Sol**, **Parcialmente nublado**, **100% Nublado**, **Neblina**, **Garoa / Chuva / Chuva forte** (gotas diagonais e respingos no solo/capô), **Trovoada** (relâmpagos ramificados, clarão nas nuvens e faróis/lanterna LED acesos) e **Noite** (lua e estrelas) — com pílula climática no canto inferior direito (`LocalWeatherCornerBadge`).
+     - **Ambiente climático vinculado à localização do veículo (WeatherAPI.com principal + fallback Open-Meteo `gfs_seamless` / MET.no, padrão `Araraquara, SP`):** altera dinamicamente o ambiente ao redor da Amarok — **Sol**, **Parcialmente nublado**, **Encoberto**, **Neblina**, **Garoa / Chuva / Chuva forte** (gotas diagonais e respingos no solo/capô), **Trovoada** (relâmpagos ramificados, clarão nas nuvens e faróis/lanterna LED acesos) e **Noite** (lua e estrelas) — com pílula climática no canto inferior direito (`LocalWeatherCornerBadge`). O mapeador `WeatherApiCodeMapper` verifica `will_it_rain` e `precip_mm` para evitar chuva falsa em pancadas isoladas não confirmadas.
      - **Coerência total entre nuvens e clima:** as nuvens volumétricas reagem **exclusivamente ao clima meteorológico real** da cidade onde o veículo está (sem exibir nuvens escuras em um dia ensolarado apenas por estar em garagem coberta), enquanto os textos de status e diagnóstico informam claramente `"Sem geração (veículo em local coberto ou sombra)"`.
      - **Cores de atenção por componente:** em caso de erro ou aviso Modbus (`0x3200–0x3202`), o componente afetado (Bateria, Placa Solar, Controladora MPPT e/ou Cabos) assume automaticamente a mesma cor de atenção do alerta exibido no topo (`vermelho` para erro crítico ou `âmbar` para aviso).
      - Cartões flutuantes translúcidos (*Callouts*) com linhas guias para abrir rapidamente as telas **Solar** e **Bateria**.
@@ -51,9 +51,9 @@ app/src/
 │   ├── kotlin/br/senai/tcc/telemetriafv/
 │   │   ├── MainActivity.kt                      # Entry point Edge-to-Edge e adaptação de barras de status/navegação
 │   │   ├── data/
-│   │   │   ├── TelemetryModels.kt               # Modelos, ModbusDiagnosticsDecoder, EnergyAnalytics, WeatherLocationParser
+│   │   │   ├── TelemetryModels.kt               # Modelos, ModbusDiagnosticsDecoder, EnergyAnalytics, WeatherApiCodeMapper, WeatherConsensus e WeatherLocationParser
 │   │   │   ├── AmarokSceneLogic.kt              # Curva de partículas (SocBarAnimator), mapeamento de alertas e clima
-│   │   │   └── TelemetryRepository.kt           # Descoberta de túnel, WebSocket WSS, REST, Ponte Local ESP32 e Open-Meteo
+│   │   │   └── TelemetryRepository.kt           # Descoberta de túnel, WebSocket WSS, REST, Ponte Local ESP32, WeatherAPI.com e fallback Open-Meteo/MET.no
 │   │   └── ui/
 │   │       ├── TelemetriaApp.kt                 # Navegação animada entre abas/sub-telas e @Preview de validação visual
 │   │       ├── TelemetryViewModel.kt            # StateFlow unificado + Simulador de Bancada
@@ -73,7 +73,12 @@ app/src/
 
 ## 3. Como Testar e Compilar o APK
 
-Configure `JAVA_HOME` (JDK 21) e `ANDROID_HOME` (Android SDK) e execute no diretório `android-app/`:
+1. *(Opcional, recomendado para máxima precisão climática)* Adicione sua chave gratuita da [WeatherAPI.com](https://www.weatherapi.com/) (`100k req/mês`, fora do Git) em `android-app/local.properties`:
+   ```properties
+   WEATHERAPI_KEY=sua_chave_aqui
+   ```
+   Sem essa chave, o app compila e opera normalmente usando o fallback automático gratuito (**Open-Meteo `gfs_seamless` + MET.no**).
+2. Configure `JAVA_HOME` (JDK 21) e `ANDROID_HOME` (Android SDK) e execute no diretório `android-app/`:
 
 ```powershell
 # Executar os 15 testes unitários, análise de lint e compilação do APK

@@ -78,6 +78,7 @@ Para resolver isso definitivamente, o script [`scripts/start_public_tunnel.ps1`]
 - Instala automaticamente as dependências de produção do backend (`npm install --production`).
 - Solicita autenticação no GitHub (`gh auth login --web`) **uma única vez** na primeira execução interativa.
 - Registra o atalho silencioso **`TelemetriaFV_Servidor_24_7.lnk`** em `shell:startup` (pasta *Inicializar* do usuário), iniciando tudo invisível (`-WindowStyle Hidden`) sempre que o PC ligar.
+- **Proteção contra condição de corrida no boot do Windows:** realiza até 4 tentativas imediatas (com *backoff*) ao publicar o túnel em `gh-pages/runtime-config.json`, retenta a cada `20 s` enquanto não confirmar sucesso, aplica timeout de `45 s` se o `cloudflared` iniciar antes de o DHCP entregar IP e audita automaticamente a cada **3 minutos** se o GitHub continua apontando para o túnel ativo (republicando sozinho em caso de dessincronização).
 
 ### Comando Único de Instalação no PC da Sala (PowerShell — sem Admin)
 
@@ -128,7 +129,12 @@ O arquivo [`render.yaml`](../render.yaml) e o [`dashboard/Dockerfile`](../dashbo
 
 ### 6.1 Pré-requisitos de Build (Windows)
 - **JDK 21** (ex.: Microsoft Build of OpenJDK 21 — `JAVA_HOME`)
-- **Android SDK** com `platforms;android-35` e `build-tools;35.0.0` (`ANDROID_HOME`)
+- **Android SDK** com `platforms;android-36` e `build-tools` (`ANDROID_HOME`)
+- **Chave opcional da WeatherAPI.com (plano gratuito `100k req/mês`, fora do Git):** crie ou edite `android-app/local.properties` (ignorado pelo `.gitignore`) adicionando:
+  ```properties
+  WEATHERAPI_KEY=sua_chave_weatherapi_aqui
+  ```
+  O `android-app/app/build.gradle.kts` injeta a chave de forma segura em `BuildConfig.WEATHERAPI_KEY` durante a compilação sem jamais expô-la no código-fonte. Caso o campo não seja configurado, o aplicativo opera normalmente usando o fallback gratuito sem chave (**Open-Meteo `gfs_seamless` + MET.no**).
 
 ### 6.2 Execução de Testes Unitários, Lint e Geração do APK
 ```powershell
@@ -137,7 +143,7 @@ $env:ANDROID_HOME = "$env:LOCALAPPDATA\Android\Sdk"
 cd android-app
 .\gradlew.bat testDebugUnitTest lintDebug assembleDebug
 ```
-- Os 15 testes unitários validam decodificação Modbus, cálculo de ETA/benefícios ambientais, fluxo de partículas, paralelismo sem interseção dos cabos duplos, coerência de nuvens vs. clima e o parser de cidades brasileiras (`WeatherLocationParser`).
+- Os 15 testes unitários validam decodificação Modbus, cálculo de ETA/benefícios ambientais, fluxo de partículas, paralelismo sem interseção dos cabos duplos, coerência de nuvens vs. clima, mapeamento **WeatherAPI.com (`WeatherApiCodeMapper`)**, consenso **GFS + MET.no** com filtro de garoa fantasma e o parser de cidades brasileiras (`WeatherLocationParser`).
 - O APK compilado fica disponível em `android-app/app/build/outputs/apk/debug/app-debug.apk`.
 
 ### 6.3 Publicação na Release do GitHub (`v1.0.0`)

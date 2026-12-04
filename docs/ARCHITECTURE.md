@@ -26,9 +26,10 @@ O sistema foi projetado de ponta a ponta em seis camadas desacopladas e resilien
 5. **Camada 5 — Dashboard Web Interativo 3D e Rede Mesh Cooperativa P2P (Frontend)**:
    - Interface responsiva em tema claro e escuro ([`index.html`](../dashboard/frontend/index.html), [`css/style.css`](../dashboard/frontend/css/style.css), [`js/app.js`](../dashboard/frontend/js/app.js)) com **Service Worker Offline-First** ([`sw.js`](../dashboard/frontend/sw.js)).
    - Modelos 3D fisicamente baseados em **WebGL PBR (Smith-GGX)** ([`js/models3d.js`](../dashboard/frontend/js/models3d.js)), gráfico histórico interativo em **Chart.js** ([`js/charts.js`](../dashboard/frontend/js/charts.js)) e retransmissão cooperativa multi-salto entre navegadores via **WebRTC DataChannel** ([`js/mesh.js`](../dashboard/frontend/js/mesh.js)).
-6. **Camada 6 — Aplicativo Android Nativo & Integração Meteorológica do Veículo (`android-app/`)**:
+6. **Camada 6 — Aplicativo Android Nativo & Integração Meteorológica Híbrida (`android-app/`)**:
    - Aplicativo nativo em **Kotlin + Jetpack Compose (Material 3)** ([`android-app/README.md`](../android-app/README.md)) conectado ao mesmo túnel HTTPS/WSS 24/7 (com descoberta via `raw.githubusercontent.com` + fallback em `telemetriafv.duckdns.org` e **Ponte Uplink Local ESP32-S3** opcional na rede local).
-   - Renderiza em tempo real a **cena isométrica em corte da Volkswagen Amarok** (`Amarok3DScene.kt`), com reflexo solar proporcional à potência, bateria 3D reativa ao `SOC %`, quatro cabos estritamente paralelos com partículas seguindo a mesma curva matemática do site (`AmarokSceneLogic.kt`), cores de atenção por falha Modbus (`0x3200–0x3202`), tema claro/escuro completo e integração meteorológica via **Open-Meteo WMO** vinculada exclusivamente à localização configurada do veículo (**Araraquara, SP** por padrão, sincronizada via `/api/settings`).
+   - Renderiza em tempo real a **cena isométrica em corte da Volkswagen Amarok** (`Amarok3DScene.kt`), com reflexo solar proporcional à potência, bateria 3D reativa ao `SOC %`, quatro cabos estritamente paralelos com partículas seguindo a mesma curva matemática do site (`AmarokSceneLogic.kt`), cores de atenção por falha Modbus (`0x3200–0x3202`) e tema claro/escuro completo.
+   - **Arquitetura meteorológica em camadas vinculada ao veículo (padrão `Araraquara, SP`, sincronizada via `/api/settings`):** utiliza a **WeatherAPI.com** (fusão de estações locais, satélite e radar; chave injetada com segurança via `local.properties` → `BuildConfig.WEATHERAPI_KEY`) como provedor principal a cada 10 minutos, com **fallback automático gratuito sem chave** para o consenso **Open-Meteo (`gfs_seamless`) + MET.no (Yr.no)** e geocodificação de cidades brasileiras via `WeatherLocationParser`.
 
 ---
 
@@ -64,7 +65,7 @@ flowchart TD
         PEER1 <-->|"REST + WebSocket WSS via Túnel"| CF
         PEER1 <==>|"WebRTC RTCDataChannel P2P<br/>Retransmissão até 3 saltos"| PEER2["Navegador / Smartphone B<br/>(Usuário Distante)"]
         APP["App Android Nativo<br/>(Kotlin + Jetpack Compose)"] <-->|"REST + WebSocket WSS<br/>+ Ponte Local ESP32"| CF
-        APP -.->|"GET Open-Meteo WMO<br/>(Localização do Veículo: Araraquara, SP)"| METEO["API Open-Meteo<br/>(Clima + Geocoding)"]
+        APP -.->|"1º WeatherAPI.com (Estações+Radar)<br/>2º Fallback Open-Meteo GFS + MET.no<br/>(Local do Veículo: Araraquara, SP)"| METEO["Provedores Climáticos<br/>WeatherAPI / Open-Meteo / MET.no"]
     end
 ```
 
