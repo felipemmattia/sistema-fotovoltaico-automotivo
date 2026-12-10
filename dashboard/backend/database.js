@@ -19,7 +19,7 @@ if (!fs.existsSync(SETTINGS_FILE)) {
   const defaultSettings = {
     vehicle_name: 'Volkswagen Amarok - Prata',
     system_voltage: 12,
-    battery_capacity_ah: 80,
+    battery_capacity_ah: 100,
     solar_kwp: 0.2,
     vehicle_city: 'Araraquara',
     vehicle_region: 'SP',
@@ -132,7 +132,7 @@ class TelemetryDatabase {
       return {
         vehicle_name: 'Volkswagen Amarok - Prata',
         system_voltage: 12,
-        battery_capacity_ah: 80,
+        battery_capacity_ah: 100,
         solar_kwp: 0.2,
         vehicle_city: 'Araraquara',
         vehicle_region: 'SP',

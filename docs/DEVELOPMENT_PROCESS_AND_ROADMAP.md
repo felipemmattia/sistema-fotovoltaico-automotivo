@@ -1,6 +1,6 @@
 # Processo de Criação, Validação, Melhorias Futuras e Roteiro para a Banca do TCC
 
-Este documento consolida todo o **contexto metodológico, cronológico e estratégico** do projeto **Sistema de Telemetria Fotovoltaica Automotiva** (instalado na **Volkswagen Amarok Prata**, `200 Wp / 12 V / 80 Ah`, em **Araraquara, SP**), estruturado para servir como base direta na redação do documento técnico oficial e na preparação da apresentação para a banca avaliadora do **SENAI**.
+Este documento consolida todo o **contexto metodológico, cronológico e estratégico** do projeto **Sistema de Telemetria Fotovoltaica Automotiva** (instalado na **Volkswagen Amarok Prata**, `200 Wp / 12 V / 100 Ah`, em **Araraquara, SP**), estruturado para servir como base direta na redação do documento técnico oficial e na preparação da apresentação para a banca avaliadora do **SENAI**.
 
 ---
 
@@ -14,7 +14,7 @@ Projetar, implementar e validar um sistema completo de **telemetria fotovoltaica
 
 ### 1.3 Objetivos Específicos Alcançados
 1. Integrar a controladora **Epever XTRA 2210N** a uma placa **Waveshare ESP32-S3-RS485-CAN** via protocolo industrial **RS485 Modbus RTU** (`115200 bps, 8N1`).
-2. Calibrar eletronicamente a EEPROM da controladora para o perfil seguro de bateria automotiva selada `12 V / 80 Ah` (sem equalização destrutiva e com proteção de partida `LVD = 11,10 V`).
+2. Calibrar eletronicamente a EEPROM da controladora para o perfil seguro de bateria automotiva selada `12 V / 100 Ah` (sem equalização destrutiva e com proteção de partida `LVD = 11,10 V`).
 3. Desenvolver firmware embarcado com Multi-Wi-Fi priorizado, proteção contra dados espúrios (*clamping*), atualização **100% sem fio (OTA porta `3232`)** e descoberta automática de servidor.
 4. Implantar infraestrutura **custo zero 24/7** (`https://telemetriafv.duckdns.org`) em um computador cabeado institucional sem exigir privilégios de Administrador nem Docker.
 5. Disponibilizar visualização em tempo real tanto na **Web** (com motor 3D WebGL PBR, gráfico histórico e Rede Mesh Cooperativa P2P via WebRTC) quanto em **Aplicativo Android Nativo** (com cena isométrica reativa da Amarok, clima real em Araraquara, tema claro/escuro e diagnóstico completo).
@@ -35,7 +35,7 @@ flowchart LR
 ```
 
 ### Fase 1 — Integração Elétrica, RS485 e Calibração Automotiva
-- **O que foi feito:** montagem do painel solar `200 Wp` no teto da Amarok, conexão à controladora **Epever XTRA 2210N** (topologia negativo comum), instalação da sonda térmica **NTC** junto à bateria `12 V / 80 Ah`, alimentação do **ESP32-S3** pela saída `Load` regulada em `5,0 V` via conversor Buck **LM2596** e confecção do barramento diferencial RS485 (`RJ45 pinos 3/4 = A, 5/6 = B, 7/8 = GND`).
+- **O que foi feito:** montagem do painel solar `200 Wp` no teto da Amarok, conexão à controladora **Epever XTRA 2210N** (topologia negativo comum), instalação da sonda térmica **NTC** junto à bateria `12 V / 100 Ah`, alimentação do **ESP32-S3** pela saída `Load` regulada em `5,0 V` via conversor Buck **LM2596** e confecção do barramento diferencial RS485 (`RJ45 pinos 3/4 = A, 5/6 = B, 7/8 = GND`).
 - **Decisão crítica de engenharia:** criou-se o script [`scripts/configure_epever_automotive.ps1`](../scripts/configure_epever_automotive.ps1) para gravar via Modbus os 15 registradores de bateria (`0x9000`–`0x900E`), travar `12 V` (`0x9067 = 1`), zerar o tempo de equalização (`0x906B = 0`, evitando gaseificação da bateria selada) e manter a saída `Load` ligada ao energizar (`0x903D = 0`, `0x906A = 1`).
 - **Lição aprendida em campo:** identificou-se que os pinos `+5V` do conector RJ45 da Epever fornecem apenas `50 mA` (insuficientes para picos Wi-Fi do ESP32-S3), consolidando o uso obrigatório do regulador LM2596 e o procedimento de segurança elétrica contra *backfeed* e *loop* de terra durante gravação USB-C ([`HARDWARE_WIRING.md`](HARDWARE_WIRING.md)).
 
@@ -110,7 +110,7 @@ Esta seção apresenta evoluções tecnicamente viáveis que demonstram à banca
 | :--- | :--- |
 | **Por que utilizar controladora MPPT (Epever XTRA 2210N) em vez de PWM?** | A tecnologia MPPT rastreia continuamente o ponto de máxima potência do painel (`~27–31 V`), convertendo o excedente de tensão em mais corrente para a bateria `12 V` com eficiência `> 99%` de rastreamento — ganhando até **20–30% mais energia** em dias parcialmente nublados ou sob variação térmica urbana, além de oferecer barramento RS485 Modbus RTU completo. |
 | **Por que o ESP32-S3 não foi alimentado pelos pinos `+5V` da porta RJ45 da Epever?** | Os pinos `1` e `2` da RJ45 fornecem no máximo `50 mA`, enquanto o ESP32-S3 consome picos de `350–500 mA` durante transmissões Wi-Fi. Alimentá-lo pela saída `Load` com conversor Buck **LM2596** regulado em `5,0 V` garante estabilidade e aproveita o corte protetor `LVD (11,10 V)` da controladora para nunca descarregar a bateria de partida. |
-| **Por que a equalização foi desativada (`0 min`) na calibração da bateria?** | A bateria automotiva instalada na Amarok (`12 V / 80 Ah`) é selada/livre de manutenção. Ciclos de equalização aplicam sobretensão proposital (`~14,8–15,5 V`) voltada para baterias estacionárias ventiladas, o que causaria gaseificação e perda de vida útil em uma bateria automotiva selada. |
+| **Por que a equalização foi desativada (`0 min`) na calibração da bateria?** | A bateria automotiva instalada na Amarok (`12 V / 100 Ah`) é selada/livre de manutenção. Ciclos de equalização aplicam sobretensão proposital (`~14,8–15,5 V`) voltada para baterias estacionárias ventiladas, o que causaria gaseificação e perda de vida útil em uma bateria automotiva selada. |
 | **Como o sistema garante que o usuário não veja dados antigos como se fossem atuais?** | O `offlineDetector.js` supervisiona o *heartbeat* dos pacotes com limite estrito de **180 segundos**. Passado esse prazo, o servidor devolve `online: false` e `data: null`, e tanto o site quanto o app Android limpam todos os medidores para `—` e exibem `Offline`. |
 | **Por que o servidor roda portátil no PC da sala com Cloudflare Tunnel + DuckDNS em vez de pagar um servidor em nuvem?** | Atende ao requisito de **custo zero** com domínio fixo profissional (`https://telemetriafv.duckdns.org`), contorna o bloqueio de portas/firewall e ausência de privilégios de Administrador nos laboratórios do SENAI, e ainda suporta migração em 1 clique para Docker ou nuvem (`render.yaml`) quando desejado. |
 | **Por que o aplicativo Android usa imagem em corte com Canvas 2D em vez de um modelo 3D procedural?** | Na validação prática, o modelo 3D procedural apresentou baixa fidelidade visual. A combinação da ilustração isométrica em corte da Amarok com máscara de relevo 3D real e camadas vetoriais reativas em 60 fps entregou acabamento profissional, baixíssimo consumo de GPU/bateria e clareza imediata para o usuário. |

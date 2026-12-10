@@ -103,7 +103,7 @@ try {
     Write-Host "=== 1. GRAVANDO PERFIL DE BATERIA AUTOMOTIVA 12V (0x9000..0x900E) ===" -ForegroundColor Cyan
     [uint16[]]$batBlock = @(
         0,    # 0x9000 User-Defined
-        80,   # 0x9001 80 Ah (Amarok)
+        100,  # 0x9001 100 Ah (Amarok)
         300,  # 0x9002 Temp Comp 3.00 mV/C/2V
         1600, # 0x9003 HVD 16.00V
         1500, # 0x9004 Chg Limit 15.00V

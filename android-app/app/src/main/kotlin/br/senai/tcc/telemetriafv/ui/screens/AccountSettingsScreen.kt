@@ -335,7 +335,7 @@ fun AccountSettingsScreen(
                             val newSettings = saved.copy(
                                 vehicleName = vehicleName.trim().ifBlank { "Volkswagen Amarok - Prata" },
                                 systemVoltage = sysVoltage,
-                                batteryCapacityAh = capacityAh.toDoubleOrNull()?.coerceIn(10.0, 1000.0) ?: 80.0,
+                                batteryCapacityAh = capacityAh.toDoubleOrNull()?.coerceIn(10.0, 1000.0) ?: 100.0,
                                 solarKwp = solarKwp.toDoubleOrNull()?.coerceIn(0.02, 10.0) ?: 0.20
                             )
                             onSaveSettings(newSettings)

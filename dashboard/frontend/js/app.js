@@ -95,7 +95,7 @@ document.addEventListener('DOMContentLoaded', () => {
   const state = {
     settings: {
       vehicle_name: 'Volkswagen Amarok - Prata',
-      battery_capacity_ah: 80,
+      battery_capacity_ah: 100,
       system_voltage: 12,
       solar_kwp: 0.2
     },

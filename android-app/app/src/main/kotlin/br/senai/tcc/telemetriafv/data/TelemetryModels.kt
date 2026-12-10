@@ -440,7 +440,7 @@ data class ControllerAlert(
 data class VehicleSettings(
     val vehicleName: String = "Volkswagen Amarok - Prata",
     val systemVoltage: Int = 12,
-    val batteryCapacityAh: Double = 80.0,
+    val batteryCapacityAh: Double = 100.0,
     val solarKwp: Double = 0.20,
     val vehicleCity: String = DEFAULT_VEHICLE_CITY,
     val vehicleRegion: String = DEFAULT_VEHICLE_REGION,

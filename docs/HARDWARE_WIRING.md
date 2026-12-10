@@ -9,7 +9,7 @@ Este documento descreve integralmente todo o hardware instalado na **Volkswagen 
 | Componente | Especificação / Modelo | Função no Projeto |
 | :--- | :--- | :--- |
 | **Veículo de Aplicação** | **Volkswagen Amarok (Prata)** | Plataforma automotiva real com sistema elétrico `12 V` |
-| **Bateria Automotiva** | Chumbo-ácido automotiva selada `12 V / 80 Ah` | Armazenamento de energia recarregada pelo sistema FV |
+| **Bateria Automotiva** | Chumbo-ácido automotiva selada `12 V / 100 Ah` | Armazenamento de energia recarregada pelo sistema FV |
 | **Módulo Fotovoltaico** | Painel solar `200 Wp` (tensão operacional MPPT ~`27–31 V`) | Captação solar instalada sobre o veículo |
 | **Controladora Solar** | **Epever XTRA 2210N** (`20 A`, `12/24 V`, até `100 V` FV, MPPT) | Rastreamento de ponto de máxima potência, proteção da bateria e interface Modbus RS485 |
 | **Microcontrolador / Ponte IoT** | **Waveshare ESP32-S3-RS485-CAN** (16 MB Flash, 8 MB PSRAM, USB-C) | Leitura Modbus RTU via RS485 embarcado, Wi-Fi Multi-Rede, OTA sem fio e envio HTTPS |
@@ -25,7 +25,7 @@ Este documento descreve integralmente todo o hardware instalado na **Volkswagen 
 ```mermaid
 flowchart LR
     PV["Painel Solar 200 Wp<br/>(PV+ / PV-)"] -->|"Entrada Solar"| EP["Epever XTRA 2210N<br/>(Topologia Negativo Comum)"]
-    BAT["Bateria Amarok<br/>12 V / 80 Ah<br/>(BAT+ / BAT-)"] <-->|"Carga MPPT"| EP
+    BAT["Bateria Amarok<br/>12 V / 100 Ah<br/>(BAT+ / BAT-)"] <-->|"Carga MPPT"| EP
     NTC["Sensor NTC<br/>Fixado na Bateria"] -->|"Porta RTS/NTC"| EP
     EP -->|"Saída Load (12 V)<br/>Default ON"| BUCK["Conversor Buck LM2596<br/>(Saída regulada em 5,0 V)"]
     BUCK -->|"5V / GND"| ESP["Waveshare ESP32-S3-RS485-CAN"]
@@ -67,14 +67,14 @@ Mapeada no firmware [`esphome/epever_solar_esp32s3.yaml`](../esphome/epever_sola
 
 ## 4. Calibração Automotiva da Controladora Epever XTRA 2210N
 
-A configuração de fábrica da Epever XTRA 2210N é voltada para baterias estacionárias genéricas (com equalização ativa e limites de desconexão inadequados para uma bateria automotiva de partida). Para adequar o sistema à **Volkswagen Amarok (`12 V / 80 Ah`)** e garantir que a saída `Load` mantenha o ESP32-S3 energizado automaticamente, foi desenvolvido e executado via adaptador USB-RS485 (`COM3`) o script [`scripts/configure_epever_automotive.ps1`](../scripts/configure_epever_automotive.ps1).
+A configuração de fábrica da Epever XTRA 2210N é voltada para baterias estacionárias genéricas (com equalização ativa e limites de desconexão inadequados para uma bateria automotiva de partida). Para adequar o sistema à **Volkswagen Amarok (`12 V / 100 Ah`)** e garantir que a saída `Load` mantenha o ESP32-S3 energizado automaticamente, foi desenvolvido e executado via adaptador USB-RS485 (`COM3`) o script [`scripts/configure_epever_automotive.ps1`](../scripts/configure_epever_automotive.ps1).
 
 ### Tabela Completa de Parâmetros Gravados na EEPROM via Modbus RTU
 
 | Registrador | Parâmetro | Valor Gravado | Justificativa Automotiva |
 | :---: | :--- | :---: | :--- |
 | `0x9000` | Tipo de Bateria | `0` (**User-Defined**) | Habilita ajuste fino seguro de todas as tensões para bateria automotiva selada |
-| `0x9001` | Capacidade Nominal | **`80 Ah`** | Capacidade real da bateria instalada na Volkswagen Amarok |
+| `0x9001` | Capacidade Nominal | **`100 Ah`** | Capacidade real da bateria instalada na Volkswagen Amarok |
 | `0x9002` | Coeficiente de Compensação Térmica | **`3,00 mV/°C/2V`** | Ajusta tensão de carga conforme temperatura real medida pelo sensor NTC |
 | `0x9003` | High Voltage Disconnect (HVD) | **`16,00 V`** | Proteção contra sobretensão severa |
 | `0x9004` | Charging Limit Voltage | **`15,00 V`** | Limite superior seguro de carregamento |

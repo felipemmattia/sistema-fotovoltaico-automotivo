@@ -58,12 +58,12 @@ class TelemetryAnalyticsTest {
         val settings = VehicleSettings(
             vehicleName = "Volkswagen Amarok - Prata",
             systemVoltage = 12,
-            batteryCapacityAh = 80.0,
+            batteryCapacityAh = 100.0,
             solarKwp = 0.20
         )
         val rem50 = EnergyAnalytics.remainingBatteryKwh(50.0, settings)
         assertNotNull(rem50)
-        assertEquals(0.48, rem50!!, 0.001)
+        assertEquals(0.60, rem50!!, 0.001)
 
         val reading = TelemetryReading(
             online = true,
@@ -71,9 +71,9 @@ class TelemetryAnalyticsTest {
             batteryPower = 96.0,
             batterySoc = 50.0
         )
-        // Restam 480 Wh a 96 W = 5h 0min
+        // Restam 600 Wh (50% de 1200 Wh) a 96 W = 6h 15min
         val eta = EnergyAnalytics.estimatedFullChargeText(reading, settings)
-        assertEquals("~5h 0min para 100%", eta)
+        assertEquals("~6h 15min para 100%", eta)
     }
 
     @Test

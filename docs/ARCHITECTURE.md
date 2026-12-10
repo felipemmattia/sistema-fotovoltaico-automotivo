@@ -1,6 +1,6 @@
 # Arquitetura Completa do Sistema de Telemetria Fotovoltaica Automotiva
 
-Este documento detalha toda a arquitetura de hardware, firmware, redes, backend, persistência e interface web desenvolvida para o **Trabalho de Conclusão de Curso (TCC) no SENAI**, implantado em operação real em uma **Volkswagen Amarok (Prata)** equipada com sistema fotovoltaico automotivo (`200 Wp` / `12 V` / `80 Ah`).
+Este documento detalha toda a arquitetura de hardware, firmware, redes, backend, persistência e interface web desenvolvida para o **Trabalho de Conclusão de Curso (TCC) no SENAI**, implantado em operação real em uma **Volkswagen Amarok (Prata)** equipada com sistema fotovoltaico automotivo (`200 Wp` / `12 V` / `100 Ah`).
 
 ---
 
@@ -9,7 +9,7 @@ Este documento detalha toda a arquitetura de hardware, firmware, redes, backend,
 O sistema foi projetado de ponta a ponta em seis camadas desacopladas e resilientes:
 
 1. **Camada 1 — Aquisição Embarcada no Veículo (Hardware & Firmware)**:
-   - Módulo fotovoltaico de **`200 Wp`** conectado à controladora MPPT **Epever XTRA 2210N** (calibrada para perfil automotivo `12 V / 80 Ah`).
+   - Módulo fotovoltaico de **`200 Wp`** conectado à controladora MPPT **Epever XTRA 2210N** (calibrada para perfil automotivo `12 V / 100 Ah`).
    - Leitura contínua via barramento industrial **RS485 Modbus RTU (`115200 bps`, `8N1`, endereço escravo `0x01`)** por uma placa **Waveshare ESP32-S3-RS485-CAN** executando **ESPHome (ESP-IDF 5.5)**.
    - Alimentação autônoma do ESP32-S3 a partir da porta `Load` da controladora com conversor DC-DC Step-Down **LM2596** regulado em `5,0 V`.
 2. **Camada 2 — Conectividade Multi-Wi-Fi e Descoberta Instantânea de Endpoint**:
@@ -39,7 +39,7 @@ O sistema foi projetado de ponta a ponta em seis camadas desacopladas e resilien
 flowchart TD
     subgraph VEH["1. Sistema Embarcado — Volkswagen Amarok (Prata)"]
         PV["Painel Fotovoltaico 200 Wp"] -->|"CC MPPT"| MPPT["Controladora MPPT<br/>Epever XTRA 2210N"]
-        BAT["Bateria Automotiva 12V / 80Ah"] <-->|"Carga Regulada<br/>Boost 14,4V / Float 13,6V"| MPPT
+        BAT["Bateria Automotiva 12V / 100Ah"] <-->|"Carga Regulada<br/>Boost 14,4V / Float 13,6V"| MPPT
         NTC["Sensor Térmico NTC Externo"] -->|"Reg. 0x3110"| MPPT
         MPPT -->|"Saída Load 12V -> LM2596 5V"| ESP["Waveshare ESP32-S3-RS485-CAN<br/>Firmware ESPHome + OTA 3232"]
         MPPT <-->|"RS485 Modbus RTU<br/>115200 8N1 (GPIO 17/18/21)"| ESP
@@ -97,7 +97,7 @@ Lidos pelo firmware [`esphome/epever_solar_esp32s3.yaml`](../esphome/epever_sola
 ### 3.2 Registradores de Configuração Automotiva (Funções `0x03`, `0x10` e `0x05`)
 
 Gravados na EEPROM da Epever via [`scripts/configure_epever_automotive.ps1`](../scripts/configure_epever_automotive.ps1) (detalhamento completo em [HARDWARE_WIRING.md](HARDWARE_WIRING.md)):
-- **`0x9000`–`0x900E`**: Bloco de 15 parâmetros do perfil `User-Defined` para bateria automotiva `12 V / 80 Ah` (`Boost 14,40 V`, `Float 13,60 V`, `LVR 12,20 V`, `LVD 11,10 V`).
+- **`0x9000`–`0x900E`**: Bloco de 15 parâmetros do perfil `User-Defined` para bateria automotiva `12 V / 100 Ah` (`Boost 14,40 V`, `Float 13,60 V`, `LVR 12,20 V`, `LVD 11,10 V`).
 - **`0x9067 = 1`**: Travamento da tensão nominal do sistema em `12 V` fixo.
 - **`0x906B = 0`**: Duração de equalização zerada (`0 min`, obrigatória para baterias automotivas seladas).
 - **`0x903D = 0` e `0x906A = 1`**: Modo Manual da saída `Load` com estado padrão **Ligado ao energizar**.

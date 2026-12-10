@@ -107,20 +107,23 @@ class TelemetryRepository(private val appContext: Context) {
     }
 
     private fun loadInitialSnapshot(): RepositorySnapshot {
-        // Migração v5: garante localização do veículo (Araraquara, SP) e limpa cache antigo para WeatherAPI.com
+        // Migração v6: atualiza capacidade nominal padrão da Amarok de 80 Ah -> 100 Ah e limpa cache climático antigo
         val schemaVersion = prefs.getInt("weather_location_schema", 0)
         val rawCustomCity = (prefs.getString("custom_weather_city", "") ?: "").trim()
 
-        if (schemaVersion < 5) {
+        if (schemaVersion < 6) {
             val seedQuery = WeatherLocationParser.parseCityInput(rawCustomCity)
             val seedPreset = WeatherLocationParser.lookupKnownPreset(seedQuery)
+            val currentCap = prefs.getFloat("battery_capacity_ah", 100f)
+            val updatedCap = if (currentCap == 80f) 100f else currentCap
             prefs.edit()
                 .remove("cached_weather_json")
+                .putFloat("battery_capacity_ah", updatedCap)
                 .putString("vehicle_city", seedPreset?.city ?: seedQuery.cityQuery.ifBlank { DEFAULT_VEHICLE_CITY })
                 .putString("vehicle_region", seedPreset?.region ?: seedQuery.stateCodeHint.ifBlank { DEFAULT_VEHICLE_REGION })
                 .putFloat("vehicle_lat", (seedPreset?.lat ?: DEFAULT_VEHICLE_LAT).toFloat())
                 .putFloat("vehicle_lon", (seedPreset?.lon ?: DEFAULT_VEHICLE_LON).toFloat())
-                .putInt("weather_location_schema", 5)
+                .putInt("weather_location_schema", 6)
                 .apply()
         }
 
@@ -132,7 +135,7 @@ class TelemetryRepository(private val appContext: Context) {
         val savedSettings = VehicleSettings(
             vehicleName = prefs.getString("vehicle_name", "Volkswagen Amarok - Prata") ?: "Volkswagen Amarok - Prata",
             systemVoltage = prefs.getInt("system_voltage", 12).let { if (it == 24) 24 else 12 },
-            batteryCapacityAh = prefs.getFloat("battery_capacity_ah", 80f).toDouble(),
+            batteryCapacityAh = prefs.getFloat("battery_capacity_ah", 100f).toDouble(),
             solarKwp = prefs.getFloat("solar_kwp", 0.20f).toDouble(),
             vehicleCity = vehCity,
             vehicleRegion = vehRegion,

@@ -8,7 +8,7 @@ Este documento apresenta a fundamentação técnica de todas as escolhas de hard
 
 | Componente | Escolha Adotada | Justificativa Técnica |
 | :--- | :--- | :--- |
-| **Controladora MPPT** | **Epever XTRA 2210N** (`20 A`, `100 V` FV) | Tecnologia MPPT com eficiência de rastreamento superior a 99,5% (essencial para extrair máxima potência do módulo de `200 Wp` em condições variáveis de sombra/sol urbano), porta RS485 Modbus RTU aberta e documentada, além de perfil `User-Defined` totalmente programável para bateria automotiva `12 V / 80 Ah`. |
+| **Controladora MPPT** | **Epever XTRA 2210N** (`20 A`, `100 V` FV) | Tecnologia MPPT com eficiência de rastreamento superior a 99,5% (essencial para extrair máxima potência do módulo de `200 Wp` em condições variáveis de sombra/sol urbano), porta RS485 Modbus RTU aberta e documentada, além de perfil `User-Defined` totalmente programável para bateria automotiva `12 V / 100 Ah`. |
 | **Microcontrolador** | **Waveshare ESP32-S3-RS485-CAN** | Integra na mesma placa industrial o microcontrolador dual-core **ESP32-S3** (Wi-Fi, 16 MB Flash, 8 MB PSRAM, USB-C), transceptor **RS485 isolado** com controle automático de direção (`GPIO 21`) e suporte nativo a CAN para futuras expansões automotivas (OBD-II). |
 | **Regulação de Tensão** | **Conversor Buck LM2596** (saída `Load` → `5,0 V`) | Os pinos `+5V` da porta RJ45 da Epever fornecem no máximo `50 mA`, insuficientes para picos de transmissão Wi-Fi do ESP32-S3 (`~350–500 mA`). O buck LM2596 ligado à saída `Load` entrega corrente folgada com proteção automática de descarga profunda (`LVD = 11,10 V`) gerenciada pela própria controladora. |
 | **Sensor Térmico** | **Sonda NTC externa da Epever (`0x3110`)** | Permite medição direta da temperatura no corpo da bateria (e não apenas do ar interno do painel), alimentando simultaneamente a compensação térmica do carregamento MPPT e o termômetro 3D do dashboard sem fiação duplicada até o ESP32-S3. |
@@ -65,7 +65,7 @@ Os limites físicos são aplicados em **duas camadas independentes** — primeir
 ## 5. Cálculos de Engenharia Aplicados na Interface (`app.js`)
 
 1. **Capacidade Energética Total da Bateria:**
-   $$E_{\text{total}} = C_{\text{Ah}} \times V_{\text{nom}} \quad (\text{ex.: } 80\text{ Ah} \times 12\text{ V} = 960\text{ Wh})$$
+   $$E_{\text{total}} = C_{\text{Ah}} \times V_{\text{nom}} \quad (\text{ex.: } 100\text{ Ah} \times 12\text{ V} = 1200\text{ Wh})$$
 2. **Energia Restante para Carga Total (`100%`):**
    $$E_{\text{restante}} = E_{\text{total}} \times \left(1 - \frac{\text{SOC}}{100}\right)$$
 3. **Tempo Estimado para Carga Completa (ETA):**
