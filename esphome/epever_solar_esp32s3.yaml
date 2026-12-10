@@ -441,8 +441,63 @@ globals:
     type: bool
     restore_value: false
     initial_value: 'false'
+  - id: desired_battery_capacity_ah
+    type: int
+    restore_value: true
+    initial_value: '100'
+  - id: last_capacity_write_millis
+    type: uint32_t
+    restore_value: false
+    initial_value: '0'
+
+# ==============================================================================
+# REMOTE MODBUS HOLDING REGISTER CONFIGURATION (RS485 FC 0x03 / 0x10)
+# Permite ajustar a capacidade nominal da bateria (0x9001) direto pela rede/servidor
+# sem precisar desconectar a fiação RS485 do controlador Epever XTRA 2210N.
+# ==============================================================================
+number:
+  - platform: modbus_controller
+    modbus_controller_id: epever_mppt
+    id: epever_battery_capacity
+    name: "Capacidade Nominal Bateria Epever (Ah)"
+    register_type: holding
+    address: 0x9001
+    value_type: U_WORD
+    use_write_multiple: true
+    unit_of_measurement: "Ah"
+    min_value: 10
+    max_value: 500
+    step: 1
+    mode: box
+    skip_updates: 30
+    on_value:
+      then:
+        - lambda: |-
+            ESP_LOGI("EPEVER_CONFIG", "Registrador 0x9001 lido do Epever: %.0f Ah", x);
 
 interval:
+  # Sincronização automática fechada (closed-loop) do registrador 0x9001 (Ah) no Epever
+  - interval: 15s
+    then:
+      - lambda: |-
+          if (std::isnan(id(epever_battery_capacity).state)) {
+            return;
+          }
+          int current_ah = (int) lroundf(id(epever_battery_capacity).state);
+          int target_ah = id(desired_battery_capacity_ah);
+          if (target_ah < 10 || target_ah > 500 || current_ah == target_ah) {
+            return;
+          }
+          uint32_t now_ms = millis();
+          if (id(last_capacity_write_millis) > 0 && (now_ms - id(last_capacity_write_millis)) < 60000) {
+            return;
+          }
+          id(last_capacity_write_millis) = now_ms;
+          ESP_LOGI("EPEVER_CONFIG", "Gravando 0x9001 no Epever via RS485 (FC 0x10): %d Ah -> %d Ah", current_ah, target_ah);
+          auto call = id(epever_battery_capacity).make_call();
+          call.set_value((float) target_ah);
+          call.perform();
+
   - interval: 1s
     then:
       - lambda: |-
@@ -554,6 +609,14 @@ interval:
                                   if (next_ms >= 1000 && next_ms <= 60000) {
                                     id(target_interval_ms) = next_ms;
                                     ESP_LOGI("EPEVER_TELEMETRY", "Intervalo adaptativo atualizado para: %d ms", next_ms);
+                                  }
+                                }
+                                size_t cap_pos = body.find("\"battery_capacity_ah\":");
+                                if (cap_pos != std::string::npos) {
+                                  int cap_ah = atoi(body.c_str() + cap_pos + 22);
+                                  if (cap_ah >= 10 && cap_ah <= 500 && cap_ah != id(desired_battery_capacity_ah)) {
+                                    id(desired_battery_capacity_ah) = cap_ah;
+                                    ESP_LOGI("EPEVER_CONFIG", "Nova capacidade alvo recebida do servidor: %d Ah", cap_ah);
                                   }
                                 }
                               }

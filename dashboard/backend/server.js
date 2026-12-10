@@ -132,12 +132,16 @@ app.post('/api/telemetry', (req, res) => {
       }
     }
 
+    const settings = db.getSettings();
+    const batteryCapacityAh = Math.round(Number(settings && settings.battery_capacity_ah) || 100);
+
     return res.status(201).json({
       success: true,
       timestamp: savedRecord.timestamp,
       id: savedRecord.id,
       next_interval_ms: nextIntervalMs,
-      mesh_nodes: activeClients
+      mesh_nodes: activeClients,
+      battery_capacity_ah: batteryCapacityAh
     });
   } catch (err) {
     console.error('[API] Erro em /api/telemetry:', err.message);

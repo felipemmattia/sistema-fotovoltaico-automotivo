@@ -98,6 +98,7 @@ Lidos pelo firmware [`esphome/epever_solar_esp32s3.yaml`](../esphome/epever_sola
 
 Gravados na EEPROM da Epever via [`scripts/configure_epever_automotive.ps1`](../scripts/configure_epever_automotive.ps1) (detalhamento completo em [HARDWARE_WIRING.md](HARDWARE_WIRING.md)):
 - **`0x9000`–`0x900E`**: Bloco de 15 parâmetros do perfil `User-Defined` para bateria automotiva `12 V / 100 Ah` (`Boost 14,40 V`, `Float 13,60 V`, `LVR 12,20 V`, `LVD 11,10 V`).
+- **Sincronização remota em malha fechada (`0x9001`):** Além do script USB-RS485, o próprio firmware do **ESP32-S3** lê o registrador `0x9001` (entidade `number: epever_battery_capacity`) e compara com o campo `battery_capacity_ah` retornado pelo backend em `POST /api/telemetry`. Quando há divergência (ex.: alteração feita pelo painel web ou app Android), o ESP32-S3 grava automaticamente o novo valor no Epever via **Modbus FC `0x10` (`use_write_multiple: true`)** com *cooldown* mínimo de `60 s` para preservar a EEPROM — dispensando desconexão física da fiação RS485.
 - **`0x9067 = 1`**: Travamento da tensão nominal do sistema em `12 V` fixo.
 - **`0x906B = 0`**: Duração de equalização zerada (`0 min`, obrigatória para baterias automotivas seladas).
 - **`0x903D = 0` e `0x906A = 1`**: Modo Manual da saída `Load` com estado padrão **Ligado ao energizar**.
@@ -111,7 +112,7 @@ Gravados na EEPROM da Epever via [`scripts/configure_epever_automotive.ps1`](../
 
 | Método | Rota | Autenticação | Função |
 | :---: | :--- | :---: | :--- |
-| `POST` | `/api/telemetry` | `X-Api-Key` (opcional/configurável) | Ingestão direta enviada pelo ESP32-S3. Retorna `{ success, next_interval_ms }` para controle adaptativo de cadência. |
+| `POST` | `/api/telemetry` | `X-Api-Key` (opcional/configurável) | Ingestão direta enviada pelo ESP32-S3. Retorna `{ success, next_interval_ms, battery_capacity_ah }` para controle adaptativo de cadência e sincronização remota do registrador `0x9001` no Epever. |
 | `POST` | `/api/telemetry/uplink` | `X-Api-Key` (opcional) | Ingestão alternativa via ponte P2P Mesh (*Uplink Bridge*) quando um navegador próximo repassa pacotes ao servidor. |
 | `GET` | `/api/telemetry/latest` | Pública | Retorna a última leitura válida (ou `data: null` quando `offline`), nome do veículo, `status` de heartbeat e quantidade de nós Mesh. |
 | `GET` | `/api/telemetry/history?period=` | Pública | Retorna histórico agregado: `hours` (24 h, buckets de 1 min), `days` (7 d, buckets de 10 min) ou `weeks` (30 d, buckets de 30 min). |
